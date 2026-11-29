@@ -64,16 +64,28 @@ export const HM_BASE = () => 1 / HM.ratio;
 export function hmRate(day) { let r = 1 / HM.ratio; for (const x of RATES) if (x.from <= day) r = x.r; return r * boostX(day, 'hm'); } // مع «النقاط المضاعفة» إن كان اليوم ضمن فترتها
 export const hmHonor = (pts, day) => Math.round(pts * hmRate(day) * 10) / 10;
 /** نقاط الهمة في لوحة الشرف: همّة اليوم × قيمة الهمة في ذلك اليوم، مؤرّخة بيومها */
-export function himmaBonus(himma) {
-  return (himma || []).filter((h) => h.hp > 0).map((h) => ({ pn: h.pn, bonus: hmHonor(h.hp, h.d), createdAt: h.d + 'T12:00:00+03:00' }));
+/** وقت نقاط يوم الهمة: آخر تحديث لمستند اليوم (إن كان في اليوم نفسه بتوقيت الرياض)، وإلا منتصف النهار.
+ *  حتى يدخل تدريب يوم انتهاء الجولة (بعد موعدها) في الجولة الجديدة بدل أن يضيع بين الجولتين */
+const rDay = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date(t));
+export function himmaAt(h) {
+  const t = Date.parse(h.at || '');
+  return t && rDay(t) === h.d ? new Date(t).toISOString() : h.d + 'T12:00:00+03:00';
 }
+export function himmaBonus(himma) {
+  return (himma || []).filter((h) => h.hp > 0).map((h) => ({ pn: h.pn, bonus: hmHonor(h.hp, h.d), createdAt: himmaAt(h) }));
+}
+/** وقت حسم التحدي (آخر تسميع أو انتهاء المهلة أو الإلغاء) */
+const chAt = (c) => c.cancel?.at || [c.ra?.at, c.rb?.at].filter(Boolean).sort().pop() || c.expiresAt || c.createdAt || '';
 
 /* ---------- حساب القائمتين (على جهاز المعلم، وتُنشر في لوحة الشرف) ---------- */
 function rankList(rows, key, tie) {
   return rows.sort((a, b) => b[key] - a[key] || tie(a, b));
 }
-export function computeLists(challenges, himma, students, now = new Date()) {
+/** per: فترة الجولة الحالية { from, to } (في نظام الجولات)، وإلا فالشهر الميلادي */
+export function computeLists(challenges, himma, students, now = new Date(), per = null) {
   const ym = now.toISOString().slice(0, 7);
+  const f0 = per ? Date.parse(per.from) : 0, t0 = per?.to ? Date.parse(per.to) : Infinity;
+  const inM = (iso) => (per ? ((t) => t >= f0 && t < t0)(Date.parse(iso || '')) : ymOf(iso) === ym);
   const byPn = Object.fromEntries(students.map((s) => [s.id, s]));
   const out = { ch: {}, hm: {} }, ranks = {};
   const setRank = (pn, list, period, scope, r) => { ((ranks[pn] = ranks[pn] || {})[list] = ranks[pn][list] || {})[period + scope] = r; };
@@ -81,7 +93,7 @@ export function computeLists(challenges, himma, students, now = new Date()) {
     // المتحدي الأكبر
     const st = {};
     (challenges || []).forEach((c) => {
-      if (period === 'm' && ymOf(c.createdAt) !== ym) return;
+      if (period === 'm' && !inM(per ? chAt(c) : c.createdAt)) return;
       const s0 = chStatus(c);
       if (s0 === 'open' || s0 === 'declined' || s0 === 'review') return;
       if (c.cancel?.free) return;
@@ -105,7 +117,7 @@ export function computeLists(challenges, himma, students, now = new Date()) {
     // صاحب الهمة العالية
     const hs = {};
     (himma || []).forEach((h) => {
-      if (period === 'm' && (h.d || '').slice(0, 7) !== ym) return;
+      if (period === 'm' && (per ? !inM(himmaAt(h)) : (h.d || '').slice(0, 7) !== ym)) return;
       if (!byPn[h.pn] || !(h.hp > 0)) return;
       const x = (hs[h.pn] = hs[h.pn] || { pn: h.pn, pts: 0, ayat: 0, mins: 0, days: 0 });
       x.pts += h.hp || 0; x.ayat += h.ha || 0; x.mins += h.hm || 0; x.days++;
@@ -114,7 +126,7 @@ export function computeLists(challenges, himma, students, now = new Date()) {
     hr = rankList(hr, 'pts', (a, b) => b.days - a.days || a.name.localeCompare(b.name, 'ar'));
     out.hm[period] = pack(hr, (r, scope, i) => setRank(r.pn, 'hm', period, scope, i + 1));
   }
-  out.ym = ym;
+  out.ym = ym; out.round = per ? 1 : 0; out.per = per ? { from: per.from, to: per.to || null } : null;
   return { lists: out, ranks };
 }
 /** أفضل ١٠ على مستوى المدرسة وفي كل صف، مع ترتيب كل طالب */
@@ -149,7 +161,7 @@ export function mountLists(host, lists, { me = null, myClass = null, myRank = nu
       <div class="row" style="justify-content:space-between;gap:6px"><h3 style="margin:0">${title}</h3>${onExport ? `<button class="btn sm ghost" type="button" data-x="${kind}">Excel</button>` : ''}</div>
       <p class="small muted" style="margin:0">${desc}</p>
       <div class="row" style="gap:6px;flex-wrap:wrap">
-        <span class="seg"><button type="button" data-p="m" class="${S.p === 'm' ? 'on' : ''}">هذا الشهر</button><button type="button" data-p="a" class="${S.p === 'a' ? 'on' : ''}">منذ البداية</button></span>
+        <span class="seg"><button type="button" data-p="m" class="${S.p === 'm' ? 'on' : ''}">${lists.round ? 'الجولة الحالية' : 'هذا الشهر'}</button><button type="button" data-p="a" class="${S.p === 'a' ? 'on' : ''}">منذ البداية</button></span>
         <span class="seg"><button type="button" data-sc="s" class="${S.sc === 's' ? 'on' : ''}">المدرسة</button><button type="button" data-sc="c" class="${S.sc === 'c' ? 'on' : ''}">${myClass ? 'صفّي' : 'الصف'}</button></span>${classPick}
       </div>
       ${rows.length ? `<ol class="lists-ol">${rows.map(line).join('')}</ol>` : `<div class="empty small">${kind === 'ch' ? 'لا أحد بعد. خُض ' + ar(HM.minCh) + ' تحديات لتدخل القائمة!' : 'لا نقاط بعد. تدرّب في «تدريب حر» لتدخل القائمة!'}</div>`}

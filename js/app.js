@@ -8,7 +8,7 @@ import { registerSW, platform, promptInstall, onInstallChange, watchUpdates } fr
 import { CH_HOURS, CH_DAILY, CH_LIM, CH_PTS, CH_DEFAULT_PTS, CH_V, isStrict, setChPts, chStatus, chWinner, chBonus, chView, timeLeft, chPtsFor, chPtsNow, nextChHist, setChBoost } from './challenge.js';
 import { setBoosts, getBoosts, boostX, activeBoost, boostStatus, boostBannerHtml, fmtBoostDay, boostWhat, todayR } from './boost.js';
 import { mountTalqeen } from './talqeen.js';
-import { earnHimma, himmaPeek, setHmCap, setHmRates, hmRate, hmHonor, himmaToday, himmaBonus, computeLists, mountLists, HM } from './lists.js';
+import { earnHimma, himmaPeek, setHmCap, setHmRates, hmRate, hmHonor, himmaToday, himmaBonus, computeLists, mountLists, HM, himmaAt } from './lists.js';
 import { mountCheer, cheerCfg, cleanCfg, setCfgCache, splitEmojis, CHEER_MAX, PHRASE_MAX } from './cheer.js';
 import { mountAyahOfDay } from './ayahday.js';
 import { mountIqraStudent, mountIqraTeacher, iqraCfg, iqraBonus, IQ_DEFAULT } from './iqra.js';
@@ -2646,11 +2646,12 @@ function viewStudent(app) {
       const Ls = JSON.parse(JSON.stringify(lists)), R = lr ? JSON.parse(JSON.stringify(lr)) : {};
       const q = hmQueue(), ym = Ls.ym || '';
       const cmp = (a, b) => b.pts - a.pts || b.days - a.days || String(a.name).localeCompare(String(b.name), 'ar');
-      [['m', (d) => (d || '').startsWith(ym)], ['a', () => true]].forEach(([per, inP]) => {
+      const RP = Ls.per, f0 = RP ? Date.parse(RP.from) : 0, t0 = RP?.to ? Date.parse(RP.to) : Infinity, inR = (t) => t >= f0 && t < t0;
+      [['m', (d, h) => (RP ? (h ? inR(Date.parse(himmaAt(h))) : inR(Date.now())) : (d || '').startsWith(ym))], ['a', () => true]].forEach(([per, inP]) => {
         const P = Ls.hm[per]; if (!P) return;
         const days = new Set();
         let pts = 0, ayat = 0, mins = 0;
-        myHim.forEach((h) => { if (!(h.hp > 0) || !inP(h.d)) return; pts += h.hp; ayat += h.ha || 0; mins += h.hm || 0; days.add(h.d); });
+        myHim.forEach((h) => { if (!(h.hp > 0) || !inP(h.d, h)) return; pts += h.hp; ayat += h.ha || 0; mins += h.hm || 0; days.add(h.d); });
         q.forEach((x) => { if (!inP(x.day)) return; pts += x.pts || 0; ayat += x.ayat || 0; mins += x.mins || 0; if (x.pts > 0) days.add(x.day); });
         if (!(pts > 0)) return;
         const mine = { pn: me.id, name: me.name, classId: me.classId, pts, ayat, mins, days: days.size };
@@ -5179,7 +5180,7 @@ function viewTeacher(app) {
     if (tab !== 'honor' || !lastBoard) return;
     const hb = $('#hbBoard', app), ls = $('#lsT', app);
     if (hb) mountBoard(hb, { ...lastBoard, at: null }, { classes: D.classes, pickClass: true });
-    if (ls) { const L = computeLists(D.challenges || [], D.himma || [], D.students); mountLists(ls, L.lists, { classes: D.classes, onExport: (k, st) => exportList(L.lists, k, st) }); }
+    if (ls) { const L = computeLists(D.challenges || [], D.himma || [], D.students, new Date(), roundPer()); mountLists(ls, L.lists, { classes: D.classes, onExport: (k, st) => exportList(L.lists, k, st) }); }
   }
   async function publishBoard() {
     if (!D.students.length) return;
@@ -5204,7 +5205,7 @@ function viewTeacher(app) {
     }
     // قائمتا «المتحدي الأكبر» و«صاحب الهمة العالية»: أفضل ١٠ للمدرسة ولكل صف، وترتيب كل طالب
     try {
-      const L = computeLists(D.challenges || [], D.himma || [], D.students);
+      const L = computeLists(D.challenges || [], D.himma || [], D.students, new Date(), roundPer());
       board.lists = L.lists;
       Object.entries(L.ranks).forEach(([pn, r]) => { if (ranks[pn]) ranks[pn].lists = r; });
     } catch (e) { console.warn('lists', e); }
@@ -5221,7 +5222,7 @@ function viewTeacher(app) {
   /** تصدير قائمة «المتحدي الأكبر» أو «صاحب الهمة العالية» كاملة (لا أفضل ١٠ فقط) */
   function exportList(lists, kind, st) {
     if (!window.XLSX) return toast('مكتبة Excel لم تُحمّل بعد. أعد المحاولة بعد لحظات.');
-    const full = computeLists(D.challenges || [], D.himma || [], D.students);
+    const full = computeLists(D.challenges || [], D.himma || [], D.students, new Date(), roundPer());
     const R = full.ranks, rows = [];
     D.students.forEach((s) => { const r = R[s.id]?.[kind]?.[st.p + 's']; if (r) rows.push({ s, r }); });
     rows.sort((a, b) => a.r - b.r);
@@ -5270,7 +5271,7 @@ function viewTeacher(app) {
     drawSeasonAdmin($('#ssAdm', body));
     $('#crGo', body).onclick = () => startClassroom($('#crScope', body).value);
     drawChAdmin($('#chAdm', body));
-    { const L = computeLists(D.challenges || [], D.himma || [], D.students);
+    { const L = computeLists(D.challenges || [], D.himma || [], D.students, new Date(), roundPer());
       mountLists($('#lsT', body), L.lists, { classes: D.classes, onExport: (k, st) => exportList(L.lists, k, st) }); }
     mountBoard($('#hbBoard', body), { ...board, at: null }, { classes: D.classes, pickClass: true });
     { const pc = $('#przCard', body); if (pc) import('./prizes.js').then((m) => m.mountPrizes(pc, {
@@ -6439,9 +6440,9 @@ function viewTeacher(app) {
     const from = per?.from ? Date.parse(per.from) : Date.parse(ym + '-01T00:00:00+03:00');
     const to = per?.to ? Date.parse(per.to) : Date.parse(mEnd(ym) + 'T00:00:00+03:00');
     const inT = (iso) => { const t = Date.parse(iso || ''); return t >= from && t < to; };
-    const inD = (d) => { const t = Date.parse((d || '') + 'T12:00:00+03:00'); return t >= from && t < to; };
-    const chs = (D.challenges || []).filter((c) => inT(c.createdAt)), hms = (D.himma || []).filter((h) => inD(h.d));
-    let L = { ranks: {} }; try { L = computeLists(chs, hms, D.students); } catch (e) { console.warn('cert lists', e); }
+    const chs = (D.challenges || []).filter((c) => inT(c.createdAt)), hms = (D.himma || []).filter((h) => inT(himmaAt(h)));
+    // المراكز على الفترة نفسها التي رآها الطلاب في القائمتين (الجولة أو الشهر)
+    let L = { ranks: {} }; try { L = computeLists(D.challenges || [], D.himma || [], D.students, new Date(), { from: new Date(from).toISOString(), to: new Date(to).toISOString() }); } catch (e) { console.warn('cert lists', e); }
     const out = {};
     D.students.forEach((st) => {
       const rk = L.ranks[st.id] || {};
@@ -6449,7 +6450,7 @@ function viewTeacher(app) {
       const tasks = {}; subs.forEach((x) => { const n = Math.max(0, (x.to - x.from + 1) || 0); tasks[x.taskId] = Math.max(tasks[x.taskId] || 0, n); });
       const ayC = chs.filter((c) => { if (c.a?.pn !== st.id && c.b?.pn !== st.id) return false; try { return !!chView(c, st.id).mine; } catch { return false; } }).reduce((k, c) => k + Math.max(0, (c.to - c.from + 1) || 0), 0);
       const P = subs.filter((x) => x.percent != null);
-      out[st.id] = { chR: rk.ch?.as || null, hmR: rk.hm?.as || null, ayT: Object.values(tasks).reduce((a, b) => a + b, 0), ayC, ayP: hms.filter((h) => h.pn === st.id).reduce((k, h) => k + (h.ha || 0), 0),
+      out[st.id] = { chR: rk.ch?.ms || null, hmR: rk.hm?.ms || null, ayT: Object.values(tasks).reduce((a, b) => a + b, 0), ayC, ayP: hms.filter((h) => h.pn === st.id).reduce((k, h) => k + (h.ha || 0), 0),
         acc: P.length ? Math.round(P.reduce((k, x) => k + x.percent, 0) / P.length) : 0, gold: (lookOf(st.id)?.tt || []).filter((x) => x[1] === 3).map((x) => x[0]) };
     });
     return out;
