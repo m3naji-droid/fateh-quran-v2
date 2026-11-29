@@ -1701,7 +1701,8 @@ function viewStudent(app) {
   }
   /* --- بطولة الأبطال --- */
   let heroT = null, hM = [], offHero = null, offLive = null, hView = null, heroPend = null, offCheer = null;
-  let iqraOn = false, offIqra = null, offHonor = null, playOn = false, offPlay = null, qasrOn = false, offQasr = null;
+  let iqraOn = false, offIqra = null, offHonor = null, playOn = false, offPlay = null, qasrOn = false, offQasr = null, qasrView = 'map';
+  const FEAT = {};
   const stopCheer = () => { offCheer?.(); offCheer = null; };
   if (deep && deep[1] === 'hero') heroPend = deep[2];
   async function loadHeroes() {
@@ -2322,8 +2323,15 @@ function viewStudent(app) {
     loadHeroes(); loadHeroReg();
     iqraCfg().then((c) => { const on = (c.pns || []).includes(me.id); if (on !== iqraOn) { iqraOn = on; if ($('#stBody', app) && !offIqra) draw(); } }).catch(() => {});
     // «العب وتعلّم»: يظهر لمن اختارهم المعلم (طلاب، أو صفوف، أو الجميع)
-    Promise.all([store.getQasrCfg().catch(() => null), store.getWaqf().catch(() => null)]).then(([c, w]) => { const on = qasrVisible(c, me.id) || (!!w && w.status !== 'off' && qasrVisible(w, me.id)); if (on !== qasrOn) { qasrOn = on; if ($('#stBody', app) && !offQasr) draw(); } }).catch(() => {});
-    store.getPlayCfg().then((c) => { const on = !!c && (c.mode === 'all' || (c.mode === 'classes' && (c.classes || []).includes(me.classId)) || (c.mode === 'pns' && (c.pns || []).includes(me.id))); if (on !== playOn) { playOn = on; if ($('#stBody', app) && !offPlay) draw(); } }).catch(() => {});
+    Promise.all([store.getQasrCfg().catch(() => null), store.getWaqf().catch(() => null)]).then(async ([c, w]) => {
+      FEAT.qasr = { on: qasrVisible(c, me.id) }; FEAT.waqf = { on: !!w && w.status !== 'off' && qasrVisible(w, me.id), w };
+      const on = FEAT.qasr.on || FEAT.waqf.on; paintFeat();
+      if (on !== qasrOn) { qasrOn = on; if ($('#stBody', app) && !offQasr) draw(); }
+      if (FEAT.qasr.on) store.listPlots().then((L) => { const p = L.find((x) => x.pn === me.id && !x.main); FEAT.qasr.lv = p ? p.lv || 0 : null; paintFeat(); }).catch(() => {});
+      if (FEAT.waqf.on) store.getWaqfDon().then((d) => import('./qasr.js').then((m) => { FEAT.waqf.sum = m.waqfSum(w, d).sum; paintFeat(); })).catch(() => {});
+    }).catch(() => {});
+    store.getPlay(me.id).then((st) => { FEAT.stars = Object.values(st?.st || {}).reduce((n, r) => n + ['t1', 't2', 't3'].filter((k) => r?.[k]).length, 0); paintFeat(); }).catch(() => {});
+    store.getPlayCfg().then((c) => { const on = !!c && (c.mode === 'all' || (c.mode === 'classes' && (c.classes || []).includes(me.classId)) || (c.mode === 'pns' && (c.pns || []).includes(me.id))); FEAT.playOk = true; paintFeat(); if (on !== playOn) { playOn = on; if ($('#stBody', app) && !offPlay) draw(); } }).catch(() => {});
     loadKhatmas().then(() => { if (openKhId) { const id = openKhId; openKhId = null; openKhatma(id); } });
     // تقييمات المعلم تصل فوراً (حتى أثناء التلاوة)
     const gSig = (L) => JSON.stringify(L.map((x) => [x.id, x.teacher?.total ?? null, x.teacher?.at || '', x.retakeRequested?.id || '']).sort());
@@ -2427,12 +2435,13 @@ function viewStudent(app) {
           ${(me.rankInfo?._badges || []).length ? `<div class="badges">${me.rankInfo._badges.slice(-6).map((b) => `<span class="badge-pill" style="--bc:${esc(b.color || '#a77a1c')}" title="${esc(b.title || '')}">${esc(b.icon || '🏅')} ${esc(b.label)}</span>`).join('')}</div>` : ''}</div>
         <div class="row"><button class="btn bell-btn" id="stBell" type="button" aria-label="التنبيهات"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg><span class="bell-n"></span></button><button class="btn gear-btn${tab === 'settings' ? ' on' : ''}" id="stSet" type="button" aria-pressed="${tab === 'settings'}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg> الإعدادات</button><button class="btn" id="stOut" type="button">تسجيل الخروج</button></div>
       </div>
-      <div class="kpis">
+      <div class="kpis kpis-s">
         <div class="kpi"><b>${ar(doneTasks.size)}/${ar(data.tasks.length)}</b><span>واجبات منجزة</span></div>
-        <div class="kpi"><b>${avg == null ? '—' : ar(avg) + '٪'}</b><span>متوسط دقة الحفظ</span></div>
+        <div class="kpi"><b>${avg == null ? '—' : ar(avg) + '٪'}</b><span>متوسط الدقة</span></div>
         <div class="kpi"><b>${ar(data.subs.length)}</b><span>مرات التسميع</span></div>
         <div class="kpi" id="kpiStreak" title="تُحسب الأيام التي سمّعت فيها واجباً أو تدرّبت دقيقة فأكثر"><b>🔥 ${ar(streak)}</b><span>أيام متتالية</span></div>
       </div>
+      <div class="feat" id="featT"></div>
       ${RW ? (() => { const nAch = Object.values(RW.ach || {}).filter(Boolean).length, nOwn = (RW.owned || []).length; return `<button type="button" class="rw-kpi${tab === 'rewards' ? ' on' : ''}" id="rwKpi">
         <span class="rw-kpi-ic" aria-hidden="true">🏅</span><span class="rw-kpi-tx"><b>خزانتي</b><small>${nAch ? `${ar(nAch)} ${nAch === 1 ? 'وسام' : 'أوسمة'}` : 'لا أوسمة بعد'} · ${nOwn ? `${ar(nOwn)} من المتجر` : 'المتجر بانتظارك 🛍️'}</small></span>
         <span class="rw-kpi-c">🪙 ${ar(myCoins())}</span><span class="rw-kpi-go" aria-hidden="true">←</span></button>`; })() : ''}
@@ -2447,7 +2456,7 @@ function viewStudent(app) {
     paintFbCta();
     $('#stOut', app).onclick = async () => { await disablePush().catch(() => {}); offNotifs?.(); await store.signOut(); session.set(null); render(); };
     $('#stBell', app).onclick = openBell;
-    paintBell(); paintAnnBar(); paintChBar(); paintKhBar(); paintSeason(); paintHeroBar(); paintBoost(); paintRegBar();
+    paintBell(); paintAnnBar(); paintChBar(); paintKhBar(); paintSeason(); paintHeroBar(); paintBoost(); paintRegBar(); paintFeat();
     if (tab === 'tasks') mountAyahOfDay($('#aodStu', app), { compact: true });
     if (tab === 'tasks') {
       mountIssueTile($('#spTileW', app), { me, cls, store, openModal, closeModal, toast });
@@ -2476,7 +2485,7 @@ function viewStudent(app) {
     if (tab === 'heroes') drawHeroes(body);
     if (tab === 'iqra') offIqra = mountIqraStudent(body, { me, toast, confetti });
     if (tab === 'qasr') { let gone2 = false; offQasr = () => { gone2 = true; }; body.innerHTML = '<div class="loading">جارٍ تجهيز أرض المقرأة…</div>';
-      import('./qasr.js').then((m) => { if (gone2 || tab !== 'qasr' || !body.isConnected) return; offQasr = m.mountQasrStudent(body, { me, toast, confetti, openModal, closeModal, confirmBox,
+      import('./qasr.js').then((m) => { if (gone2 || tab !== 'qasr' || !body.isConnected) return; const v0 = qasrView; qasrView = 'map'; offQasr = m.mountQasrStudent(body, { view: v0, me, toast, confetti, openModal, closeModal, confirmBox,
         coins: () => myCoins(), spent: () => RW?.wallet?.spent || 0, uid: () => store.myUid?.() || '', className: cls?.name || '',
         onSpend: (n) => { RW = { ...RW, wallet: { ...(RW?.wallet || {}), spent: n } }; const b = $('[data-tab="rewards"]', app); if (b) b.textContent = `🏅 خزانتي · 🪙 ${ar(myCoins())}`; },
         stats: () => ({ cups: (lookOf(me.id)?.tt || []).length, certs: notifs.filter((n) => n.win).length }) }); }).catch((e) => { body.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`; }); }
@@ -2640,6 +2649,25 @@ function viewStudent(app) {
    * قائمة «صاحب الهمة العالية» في جوال الطالب: نقاطه فيها من سجلات تدريبه المحفوظة نفسها
    * (وما ينتظر الإرسال)، فتتحدّث فوراً. لا يُكتب شيء، وأي خطأ يعيد القائمة المنشورة كما هي.
    */
+  /* مربعات الميزات أعلى صفحة الطالب: ملوّنة إن فعّلها المعلم، و«قريباً» إن لم يفعّلها */
+  function paintFeat() {
+    const host = $('#featT', app); if (!host) return;
+    const W = FEAT.waqf?.w, per = W?.per || 400, units = W ? W.units || Math.round((W.target || 0) / per) : 0, done = W && FEAT.waqf.sum != null ? Math.min(units, Math.floor(FEAT.waqf.sum / per)) : null;
+    const T = [
+      { k: 'play', ic: '🎮', t: 'العب وتعلّم', on: playOn, sub: FEAT.stars ? `⭐ ${ar(FEAT.stars)} ${FEAT.stars === 1 ? 'نجمة' : FEAT.stars === 2 ? 'نجمتان' : FEAT.stars <= 10 ? 'نجوم' : 'نجمة'}` : 'تعلّم بالألعاب' },
+      { k: 'qasr', ic: '🏰', t: 'قصري', on: !!FEAT.qasr?.on, sub: FEAT.qasr?.lv == null ? 'اختر أرضك' : `المرحلة ${ar(FEAT.qasr.lv)} من ١٢`, p: FEAT.qasr?.lv != null ? FEAT.qasr.lv / 12 : null },
+      { k: 'waqf', ic: (W?.type === 'masjid' ? '🕌' : W?.type === 'water' ? '💧' : W?.type === 'lib' ? '📚' : '📖'), t: W?.type && W.type !== 'mushaf' ? 'الوقف' : 'وقف المصاحف', on: !!FEAT.waqf?.on, sub: W?.status === 'delivered' ? '✅ تمّ الوقف' : done != null ? `${ar(done)} من ${ar(units)}` : 'شارك بعملاتك', p: done != null && units ? done / units : null },
+    ];
+    host.innerHTML = T.map((x) => { const isNew = x.on && !pref.get('featSeen_' + x.k + '_' + me.id, false);
+      return `<button type="button" class="ft-t ${x.k}${x.on ? '' : ' soon'}" data-ft="${x.k}" aria-label="${esc(x.t)}">${isNew ? '<span class="ft-new">جديد</span>' : ''}<span class="ft-i" aria-hidden="true">${x.ic}</span><b>${esc(x.t)}</b>${x.on ? `<small>${esc(x.sub)}</small>${x.p != null ? `<span class="ft-p"><i style="width:${Math.round(x.p * 100)}%"></i></span>` : ''}` : '<span class="ft-soon">قريباً</span>'}</button>`; }).join('');
+    host.querySelectorAll('[data-ft]').forEach((b) => (b.onclick = () => {
+      const k = b.dataset.ft, x = T.find((y) => y.k === k);
+      if (!x.on) { toast(`${x.ic} ${x.t}: قريباً بإذن الله`); return; }
+      pref.set('featSeen_' + k + '_' + me.id, true);
+      if (k === 'play') tab = 'play'; else { tab = 'qasr'; qasrView = k === 'qasr' ? 'mine' : 'waqf'; }
+      draw(); setTimeout(() => $('#stBody', app)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+    }));
+  }
   function listsWithMine(lists, lr, myHim) {
     if (!lists?.hm || !myHim) return { lists, lr };
     try {
