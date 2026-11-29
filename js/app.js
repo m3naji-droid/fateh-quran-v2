@@ -6815,7 +6815,7 @@ function viewTeacher(app) {
       const titles = ['شيخ المرحلة', 'المركز الثاني على المرحلة', 'المركز الثالث في الصف', 'المركز الرابع في الصف'], lines = ['المركز الأول على المرحلة كلها', 'المركز الثاني على المرحلة كلها', 'المركز الثالث في صفه', 'المركز الرابع في صفه'];
       const wins = r === 1 ? [{ title: 'شيخ المرحلة', line: 'المركز الأول على المرحلة كلها' }, { title: 'قارئ الصف', line: 'المركز الأول في صفه' }] : null;
       const extras = { chR: 3, hmR: 1, ayT: 120, ayC: 35, ayP: 340, streak: 18, acc: 92, gold: ['حامل الراية', 'المُتقِن'] };
-      const cv = await renderCertificate({ ym: '2026-11', pn: '5000', wins, extras, name: 'محمد أحمد عبدالله', title: titles[r - 1], line: lines[r - 1], rank: r, month: 'نوفمبر', points: 128.5, className: 'الثالث الإعدادي ١', teacher: s.name || 'معلم المادة', date: ar(new Date().toLocaleDateString('ar', { day: 'numeric', month: 'long', year: 'numeric' })) });
+      const cv = await renderCertificate({ ym: '2026-11', pn: '5000', wins, extras, name: 'محمد أحمد عبدالله', title: titles[r - 1], line: lines[r - 1], rank: r, month: 'نوفمبر', points: 128.5, className: 'الثاني الإعدادي ١', teacher: s.name || 'معلم المادة', date: ar(new Date().toLocaleDateString('ar', { day: 'numeric', month: 'long', year: 'numeric' })) });
       openModal(`<div class="stack"><h3 style="margin:0">معاينة الشهادة</h3><img src="${cv.toDataURL('image/jpeg', 0.85)}" alt="معاينة الشهادة" style="width:100%;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.15)"><div class="row"><button class="btn" type="button" data-close>إغلاق</button></div></div>`);
       setCertSigners(cfg);
     }));
