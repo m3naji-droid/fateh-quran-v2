@@ -64,14 +64,15 @@ export const devCaps = {
 export class RecitationSession {
   // stream/ac: ميكروفون وسياق صوتي مشتركان يُعاد استعمالهما ولا يُغلقان هنا. noSR: بلا تعرف على الكلام
   // noRec: تعرف على الكلام فقط بلا تسجيل ولا ميكروفون من الموقع (للأجهزة التي لا تجمعهما)
-  constructor({ onTranscript, onLevel, onError, onTick, maxSeconds = 300, stream = null, ac = null, noSR = false, noRec = false } = {}) {
+  // idleSeconds: يتوقف تلقائياً إذا سكت الطالب هذه المدة (لا صوت ولا كلمات)، و0 = بلا إيقاف بالسكوت
+  constructor({ onTranscript, onLevel, onError, onTick, maxSeconds = 300, idleSeconds = 0, stream = null, ac = null, noSR = false, noRec = false } = {}) {
     this.extStream = stream; this.extAc = ac; this.noSR = noSR; this.noRec = noRec && !!SR;
     this.onTranscript = onTranscript || (() => {});
     this.onLevel = onLevel || (() => {});
     this.onError = onError || (() => {});
     this.onTick = onTick || (() => {});
     this.onAutoStop = null;
-    this.maxSeconds = maxSeconds;
+    this.maxSeconds = maxSeconds; this.idleSeconds = idleSeconds;
     this.finalText = '';
     this.interim = '';
     this.active = false;
@@ -129,7 +130,7 @@ export class RecitationSession {
         const lvl = Math.min(1, Math.sqrt(sum / data.length) / 40);
         this.onLevel(lvl);
         const now = performance.now(), dt = Math.min(200, now - lastT); lastT = now;
-        if (lvl > 0.18) this.diag.voiced += dt;
+        if (lvl > 0.18) { this.diag.voiced += dt; this.lastAct = Date.now(); }
         this._checkSilentSR();
         this.raf = requestAnimationFrame(loop);
       };
@@ -140,6 +141,7 @@ export class RecitationSession {
       const s = Math.floor((Date.now() - this.startedAt) / 1000);
       this.onTick(s);
       if (s >= this.maxSeconds) { this.reason = 'max'; this.stop(); this.onAutoStop && this.onAutoStop(); }
+      else if (this.idleSeconds && Date.now() - (this.lastAct || this.startedAt) >= this.idleSeconds * 1000) { this.reason = 'idle'; this.stop(); this.onAutoStop && this.onAutoStop(); }
     }, 250);
 
     if (SR && !this.noSR) this._startRecognition();
@@ -155,6 +157,7 @@ export class RecitationSession {
       // تجربة: ٢٠ ثانية بلا أي كلمة حتى والتعرف وحده يعمل → المشكلة في خدمة التعرف نفسها لا في جمعه مع التسجيل
       if (devCaps.tryNoDual && !this.diag.results && s >= 20 && !this.silentWarned) { this.silentWarned = true; devCaps.setTry(false); this.diag.silent = true; this.onError(SILENT_MSG()); }
       if (s >= this.maxSeconds) { this.reason = 'max'; this.stop(); this.onAutoStop && this.onAutoStop(); }
+      else if (this.idleSeconds && Date.now() - (this.lastAct || this.startedAt) >= this.idleSeconds * 1000) { this.reason = 'idle'; this.stop(); this.onAutoStop && this.onAutoStop(); }
     }, 250);
     this._startRecognition();
   }
@@ -181,7 +184,7 @@ export class RecitationSession {
     r.maxAlternatives = 1;
     ['audiostart', 'soundstart', 'speechstart', 'nomatch'].forEach((k) => (r['on' + k] = () => { if (this.diag.ev.length < 12 && !this.diag.ev.includes(k)) this.diag.ev.push(k); }));
     r.onresult = (e) => {
-      this.diag.results++; this.lastRes = Date.now();
+      this.diag.results++; this.lastRes = this.lastAct = Date.now();
       if (this.diag.results === 1) { if (this.noRec) { devCaps.setSrOk(); if (devCaps.tryNoDual) devCaps.setNoDual(true); } else if (this.stream) { devCaps.setNoDual(false); devCaps.setSrOk(); devCaps.setCapChecked(); } }
       let interim = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {

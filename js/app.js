@@ -581,9 +581,10 @@ function mountRecite(root, opts) {
       onLevel: (l) => $('#rcMic', root).style.setProperty('--lvl', l.toFixed(2)),
       onTick: (s) => { $('#rcTimer', root).textContent = fmtTime(s); },
       onError: (m) => { $('#rcNotice', root).innerHTML = `<div class="notice">${esc(m)}</div>`; if (opts.onSubmit && sess?.diag?.silent) goOn(); },
-      maxSeconds: opts.maxSeconds || 300,
+      // التدريب الحر بلا حد زمني (حد أمان ٣ ساعات)، ويتوقف إذا سكت الطالب دقيقة كاملة
+      maxSeconds: opts.maxSeconds || (opts.practice ? 3 * 3600 : 300), idleSeconds: opts.practice ? 60 : 0,
     });
-    sess.onAutoStop = () => { if (sess?.reason === 'max') toast('انتهى الحد الأقصى لمدة التسجيل.'); finishRec(); };
+    sess.onAutoStop = () => { if (sess?.reason === 'max') toast('انتهى الحد الأقصى لمدة التسجيل.'); else if (sess?.reason === 'idle') toast('⏸️ توقّف التسجيل لأنك سكتّ دقيقة كاملة. اضغط الميكروفون لتكمل.'); finishRec(); };
     const micB = $('#rcMic', root);
     micB.disabled = true; // لا تُقبل ضغطة ثانية أثناء انتظار إذن الميكروفون فيبقى مفتوحاً بلا تسجيل
     $('#rcStatus', root).textContent = 'جارٍ فتح الميكروفون…';
@@ -617,7 +618,8 @@ function mountRecite(root, opts) {
     lastDiag = diag || null;
     mic.disabled = false; mic.classList.remove('rec'); mic.innerHTML = MIC_SVG; mic.style.removeProperty('--lvl');
     finishing = false;
-    lastBlob = blob; lastDuration = duration; lastTranscript = transcript;
+    // توقف بالسكوت: لا تُحسب دقيقة السكوت من وقت التدريب
+    lastBlob = blob; lastDuration = sess?.reason === 'idle' ? Math.max(0, (duration || 0) - (sess.idleSeconds || 0)) : duration; lastTranscript = transcript;
     if (opts.onActivity && duration >= 60) opts.onActivity(duration); // تدريب دقيقة فأكثر يُحسب في السلسلة
     if (transcript) {
       last = align(words, transcript);
