@@ -6367,7 +6367,7 @@ function viewTeacher(app) {
       if (!host.isConnected) return;
       const n = c.mode === 'all' ? D.students.length : c.mode === 'pns' ? c.pns.length : c.mode === 'classes' ? D.students.filter((x) => c.classes.includes(x.classId)).length : 0;
       host.innerHTML = `<div class="row" style="justify-content:space-between"><h3 style="margin:0">🚗 وضع السيارة</h3><span class="pill ${c.mode === 'none' ? 'mute' : 'ok'}">${c.mode === 'none' ? 'مخفي' : `يراه ${ar(n)} طالباً`}</span></div>
-        <p class="small muted" style="margin:0">مراجعة صوتية بلا نظر للشاشة: القارئ يبدأ الآية والطالب يكملها، بأربع طرق (أكمل الآية، ما بعدها؟، بالتناوب، استماع). تُحتسب الآيات المتقنة همّةً كالتدريب الحر، والأخطاء تُضاف لدفتر أخطائه.</p>
+        <p class="small muted" style="margin:0">مراجعة صوتية بلا نظر للشاشة: القارئ يبدأ الآية والطالب يكملها، بخمس طرق (أكمل الآية، ما بعدها؟، بالتناوب، استماع، قراءة متصلة). تُحتسب الآيات المتقنة همّةً كالتدريب الحر، والأخطاء تُضاف لدفتر أخطائه.</p>
         <b class="small">من يرى هذه الميزة؟</b>
         <div class="chips">${[['all', '👥 الجميع'], ['pns', '🎯 طلاب معيّنون'], ['classes', '🏫 صفوف'], ['none', '🚫 لا أحد']].map(([k, t]) => `<button type="button" data-cm="${k}" class="${c.mode === k ? 'on' : ''}">${t}</button>`).join('')}</div>
         ${c.mode === 'pns' ? `<div class="row" style="gap:6px;flex-wrap:wrap">${c.pns.slice(0, 12).map((p) => `<span class="pill">${esc(nm(p))}</span>`).join('')}${c.pns.length > 12 ? `<span class="pill mute">+ ${ar(c.pns.length - 12)}</span>` : ''}<button class="btn sm" type="button" id="carPk">${c.pns.length ? '✏️ تعديل الطلاب' : '➕ اختر الطلاب'}</button></div>` : ''}
