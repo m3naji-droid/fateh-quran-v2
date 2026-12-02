@@ -47,7 +47,7 @@ async function chapterTimings(surah, reciter) {
   return p;
 }
 
-class ClipPlayer {
+export class ClipPlayer {
   constructor() { this.a = new Audio(); this.a.preload = 'auto'; this.token = 0; }
   stop() { this.token++; this.a.pause(); }
   /** يشغّل من الثانية start إلى end من الملف url، reps مرات */
@@ -74,7 +74,7 @@ class ClipPlayer {
 }
 
 /** موضع المقطع [ws, we) من الآية بالثواني: {url, start, end} */
-async function clipFor(surah, ayah, words, ws, we, reciter) {
+export async function clipFor(surah, ayah, words, ws, we, reciter) {
   const t = await chapterTimings(surah, reciter);
   const v = t?.by?.[ayah];
   if (v && v.seg.length) {

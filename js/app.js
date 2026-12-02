@@ -108,6 +108,7 @@ async function playAnnVoice(b, aid) {
 const looksMap = (d) => { const m = {}; Object.values(d || {}).forEach((v) => { if (v && v.pn) m[v.pn] = v; }); return m; };
 import { computeBoard, boardHtml, rankBadge, computeMonth, computeRange, monthTitle, monthWins, subScore } from './leaderboard.js';
 import { visibleTo as qasrVisible } from './qasr.js';
+import { carVisible } from './car.js';
 import { ORD_CATS, ORD_MODES, normOrd, orderCerts, placeText, placeShort, placeTitle } from './certorder.js';
 import { downloadCertificatePNG, downloadCertificatesPDF, renderCertificate, setCertSigners, CERT_SIGN_DEFAULT, CERT_OPT_DEFAULT, CERT_OPT_LABELS, certOpt, loadCertCfg, certCode } from './certificate.js';
 import { CATS, defaultCatalog, mergeCatalog, findErr, makeMark, deduction, gradeFrom } from './errors.js';
@@ -2350,6 +2351,8 @@ function viewStudent(app) {
       if (FEAT.qasr.on) store.listPlots().then((L) => { const p = L.find((x) => x.pn === me.id && !x.main); FEAT.qasr.lv = p ? p.lv || 0 : null; paintFeat(); }).catch(() => {});
       if (FEAT.waqf.on) store.getWaqfDon().then((d) => import('./qasr.js').then((m) => { FEAT.waqf.sum = m.waqfSum(w, d).sum; paintFeat(); })).catch(() => {});
     }).catch(() => {});
+    // 🚗 وضع السيارة: لمن اختارهم المعلم
+    store.getCarCfg().then((c) => { const on = carVisible(c, me.id, me.classId); FEAT.car = { on, reciter: c?.reciter || '' }; paintFeat(); const cta = $('#carCta', app); if (cta) cta.hidden = !on; }).catch(() => { FEAT.car = { on: false }; paintFeat(); });
     store.getPlay(me.id).then((st) => { FEAT.stars = Object.values(st?.st || {}).reduce((n, r) => n + ['t1', 't2', 't3'].filter((k) => r?.[k]).length, 0); paintFeat(); }).catch(() => {});
     store.getPlayCfg().then((c) => { const on = !!c && (c.mode === 'all' || (c.mode === 'classes' && (c.classes || []).includes(me.classId)) || (c.mode === 'pns' && (c.pns || []).includes(me.id))); FEAT.playOk = true; paintFeat(); if (on !== playOn) { playOn = on; if ($('#stBody', app) && !offPlay) draw(); } }).catch(() => {});
     loadKhatmas().then(() => { if (openKhId) { const id = openKhId; openKhId = null; openKhatma(id); } });
@@ -2461,7 +2464,7 @@ function viewStudent(app) {
         <div class="kpi"><b>${ar(data.subs.length)}</b><span>مرات التسميع</span></div>
         <div class="kpi" id="kpiStreak" title="تُحسب الأيام التي سمّعت فيها واجباً أو تدرّبت دقيقة فأكثر"><b>🔥 ${ar(streak)}</b><span>أيام متتالية</span></div>
       </div>
-      <div class="feat" id="featT"></div>
+      <div class="feat f4" id="featT"></div>
       ${RW ? (() => { const nAch = Object.values(RW.ach || {}).filter(Boolean).length, nOwn = (RW.owned || []).length; return `<button type="button" class="rw-kpi${tab === 'rewards' ? ' on' : ''}" id="rwKpi">
         <span class="rw-kpi-ic" aria-hidden="true">🏅</span><span class="rw-kpi-tx"><b>خزانتي</b><small>${nAch ? `${ar(nAch)} ${nAch === 1 ? 'وسام' : 'أوسمة'}` : 'لا أوسمة بعد'} · ${nOwn ? `${ar(nOwn)} من المتجر` : 'المتجر بانتظارك 🛍️'}</small></span>
         <span class="rw-kpi-c">🪙 ${ar(myCoins())}</span><span class="rw-kpi-go" aria-hidden="true">←</span></button>`; })() : ''}
@@ -2676,6 +2679,7 @@ function viewStudent(app) {
     const T = [
       { k: 'play', ic: '🎮', t: 'العب وتعلّم', on: playOn, sub: FEAT.stars ? `⭐ ${ar(FEAT.stars)} ${FEAT.stars === 1 ? 'نجمة' : FEAT.stars === 2 ? 'نجمتان' : FEAT.stars <= 10 ? 'نجوم' : 'نجمة'}` : 'تعلّم بالألعاب' },
       { k: 'qasr', ic: '🏰', t: 'قصري', on: !!FEAT.qasr?.on, sub: FEAT.qasr?.lv == null ? 'اختر أرضك' : `المرحلة ${ar(FEAT.qasr.lv)} من ١٢`, p: FEAT.qasr?.lv != null ? FEAT.qasr.lv / 12 : null },
+      { k: 'car', ic: '🚗', t: 'وضع السيارة', on: !!FEAT.car?.on, sub: 'راجع بصوتك' },
       { k: 'waqf', ic: (W?.type === 'masjid' ? '🕌' : W?.type === 'water' ? '💧' : W?.type === 'lib' ? '📚' : '📖'), t: W?.type && W.type !== 'mushaf' ? 'الوقف' : 'وقف المصاحف', on: !!FEAT.waqf?.on, sub: W?.status === 'delivered' ? '✅ تمّ الوقف' : done != null ? `${ar(done)} من ${ar(units)}` : 'شارك بعملاتك', p: done != null && units ? done / units : null },
     ];
     host.innerHTML = T.map((x) => { const isNew = x.on && !pref.get('featSeen_' + x.k + '_' + me.id, false);
@@ -2684,6 +2688,7 @@ function viewStudent(app) {
       const k = b.dataset.ft, x = T.find((y) => y.k === k);
       if (!x.on) { toast(`${x.ic} ${x.t}: قريباً بإذن الله`); return; }
       pref.set('featSeen_' + k + '_' + me.id, true);
+      if (k === 'car') { openCar(); paintFeat(); return; }
       if (k === 'play') tab = 'play'; else { tab = 'qasr'; qasrView = k === 'qasr' ? 'mine' : 'waqf'; }
       draw(); setTimeout(() => $('#stBody', app)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
     }));
@@ -2770,7 +2775,8 @@ function viewStudent(app) {
     } catch {}
     if (tab !== 'practice') return;
     comp?.destroy();
-    body.innerHTML = '<div class="card hm-bar" id="hmBar"></div><div id="prWrap"></div>';
+    body.innerHTML = `<div class="car-cta" id="carCta" ${FEAT.car?.on ? '' : 'hidden'}><div><b>🚗 وضع السيارة</b><span>مراجعة بالصوت بلا نظر للشاشة: القارئ يبدأ وأنت تكمل.</span></div><button class="btn gold" type="button" id="carCtaGo">ابدأ</button></div><div class="card hm-bar" id="hmBar"></div><div id="prWrap"></div>`;
+    $('#carCtaGo', body).onclick = openCar;
     HS.pts = 0; HS.n = 0; paintHmBar();
     comp = mountPractice($('#prWrap', body), learn, (sec) => logAct('practice', sec), (sub) => { recordProgress(sub); earnTraining(sub); }, hasRecognition ? () => { const p = himmaPeek(me.id, riyadhDay()); p.pts = hmTotal(); return p; } : null);
   }
@@ -2935,6 +2941,39 @@ function viewStudent(app) {
     }));
   }
 
+  /* --- 🚗 وضع السيارة --- */
+  let carComp = null;
+  const carKey = () => 'carMiss_' + me.id;
+  /** «المراجعة الذكية»: ما أخطأ فيه في السيارة، ثم كلمات دفتر الأخطاء الأكثر تكراراً، ثم آخر مقطع قرأه */
+  function carSmart() {
+    const out = [], seen = new Set();
+    const add = (s0, a) => { const k = s0 + ':' + a; if (s0 && a && !seen.has(k)) { seen.add(k); out.push({ s: +s0, a: +a }); } };
+    pref.get(carKey(), []).forEach((m) => add(m.s, m.a));
+    const agg = new Map();
+    data.subs.forEach((x) => (x.mistakes || []).forEach((m) => { const k = x.surah + ':' + m.a; agg.set(k, (agg.get(k) || 0) + 1); }));
+    [...agg.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20).forEach(([k]) => { const [s0, a] = k.split(':'); add(s0, a); });
+    const lr = pref.get('lastRange', null);
+    if (lr) for (let a = lr.from; a <= lr.to && a < lr.from + 20; a++) add(lr.surah, a);
+    return out.slice(0, 40);
+  }
+  function carMiss(m) {
+    const L = pref.get(carKey(), []), o = L.find((x) => x.s === m.s && x.a === m.a);
+    pref.set(carKey(), [{ s: m.s, a: m.a, w: m.w || o?.w || '', n: (o?.n || 0) + 1, t: Date.now() }, ...L.filter((x) => x !== o)].slice(0, 60));
+  }
+  const carHit = ({ s: s0, a }) => { const L = pref.get(carKey(), []); if (L.some((x) => x.s === s0 && x.a === a)) pref.set(carKey(), L.filter((x) => !(x.s === s0 && x.a === a))); };
+  function openCar() {
+    if (carComp) return;
+    carComp = {};
+    import('./car.js').then((m) => {
+      carComp = m.mountCar({
+        reciter: FEAT.car?.reciter || pref.get('reciter', RECITERS[0].id), lastRange: pref.get('lastRange', null), smart: carSmart,
+        himma: () => hmTotal(), onAyah: (x) => { recordProgress(x); earnTraining(x); }, onMiss: carMiss, onHit: carHit,
+        onEnd: ({ sec }) => { if (sec >= 60) logAct('practice', sec); },
+        onClose: () => { carComp = null; if (tab === 'notebook' && $('#stBody', app)) draw(); },
+      });
+    }).catch((e) => { carComp = null; toast('تعذّر فتح وضع السيارة: ' + e.message); });
+  }
+
   async function drawNotebook(body) {
     let weakHtml = '';
     try {
@@ -2950,14 +2989,23 @@ function viewStudent(app) {
       e.n++; agg.set(k, e);
     }));
     const list = [...agg.values()].sort((a, b) => b.n - a.n).slice(0, 60);
-    if (!list.length) { body.innerHTML = weakHtml + '<div class="empty">دفترك نظيف. الكلمات التي تخطئ فيها ستظهر هنا لتراجعها.</div>'; return; }
+    const CM = pref.get(carKey(), []);
+    if (CM.length) weakHtml += `<div class="card stack" style="gap:8px;margin-bottom:16px"><div class="row" style="justify-content:space-between"><h3 style="margin:0">🚗 من وضع السيارة</h3>${FEAT.car?.on ? '<button class="btn sm gold" type="button" id="nbCar">راجعها في السيارة</button>' : ''}</div>
+      <p class="small muted" style="margin:0">آيات لم تتقنها في وضع السيارة، وتُحذف من هنا حين تتقنها هناك.</p>
+      <div class="grid3">${CM.map((e, i) => `<div class="card row" style="justify-content:space-between"><div><span class="word-chip">${esc(e.w || '…')}</span><div class="small muted" style="margin-top:6px">${esc(surahName(e.s))}، آية ${ar(e.a)}${e.n > 1 ? `، ${ar(e.n)} مرات` : ''}</div></div><button class="btn sm" data-cm="${i}" type="button">راجع</button></div>`).join('')}</div></div>`;
+    const bindCar = () => {
+      $$('[data-cm]', body).forEach((b) => (b.onclick = () => { const e = CM[+b.dataset.cm]; pendingPractice = { surah: e.s, from: e.a, to: e.a, mode: 'hifz' }; tab = 'practice'; draw(); scrollTo(0, 0); }));
+      const nb = $('#nbCar', body); if (nb) nb.onclick = openCar;
+    };
+    if (!list.length) { body.innerHTML = weakHtml + '<div class="empty">دفترك نظيف. الكلمات التي تخطئ فيها ستظهر هنا لتراجعها.</div>'; bindCar(); return; }
     body.innerHTML = weakHtml + `<p class="muted">الكلمات التي تكرر فيها الخطأ أو الترك، مرتبة من الأكثر. اضغط «راجع» للتدرّب على الآية.</p>
       <div class="grid3">${list.map((e, i) => `<div class="card row" style="justify-content:space-between"><div><span class="word-chip">${esc(e.w)}</span><div class="small muted" style="margin-top:6px">${esc(surahName(e.surah))} · آية ${ar(e.a)} · ${ar(e.n)} مرة</div></div><button class="btn sm" data-nb="${i}" type="button">راجع</button></div>`).join('')}</div>`;
     $$('[data-nb]', body).forEach((b) => (b.onclick = () => { const e = list[+b.dataset.nb]; pendingPractice = { surah: e.surah, from: e.a, to: e.a, mode: 'hifz' }; tab = 'practice'; draw(); scrollTo(0, 0); }));
+    bindCar();
   }
 
   load();
-  return { destroy: () => { comp?.destroy(); offNotifs?.(); offInstall?.(); offHero?.(); offLive?.(); stopCheer(); } };
+  return { destroy: () => { comp?.destroy(); carComp?.destroy?.(); offNotifs?.(); offInstall?.(); offHero?.(); offLive?.(); stopCheer(); } };
 }
 
 async function studentLogin(app, msg = '') {
@@ -5314,6 +5362,7 @@ function viewTeacher(app) {
       <div class="card stack" style="gap:10px;margin-bottom:16px" id="przCard"></div>
       <div class="card stack" style="gap:10px;margin-bottom:16px" id="cordCard"></div>
       <div id="qasrT" style="margin-bottom:16px"><h3 style="margin:0 0 10px">🏰 أرض المقرأة والوقف</h3><div class="stack" id="qasrHost"></div></div>
+      <div class="card stack car-adm" style="gap:10px;margin-bottom:16px" id="carT"></div>
       <div class="card stack month-card" style="gap:10px;margin-bottom:16px">
         <div class="row" style="justify-content:space-between"><h3>🎓 الشهادات والنتائج والأرشيف</h3><span class="small muted" id="mStat"></span></div>
         ${CDCFG.v?.start ? `<p class="small" style="margin:0">🏁 أنت على <b>نظام الجولات</b>: تُحسب النتائج عند موعد العداد ${CDCFG.v.auto ? 'وتُعلن تلقائياً' : 'ثم تراجعها وتعلنها'}، ${CDCFG.v.reset === false ? 'وتستمر النقاط في التراكم بعدها' : 'ثم تُصفَّر النقاط وتبدأ جولة جديدة'}. تعدّل ذلك من «⚙️ تعديل موعد العد التنازلي» في لوحة اليوم.</p>` : '<p class="small" style="margin:0">في أول كل شهر راجع نتائج الشهر الماضي ثم أعلنها: يصل لكل طالب إشعار بترتيبه، ويحصل الخمسة الأوائل في كل صف وفي المرحلة على شهادة تقدير.</p>'}
@@ -5338,6 +5387,7 @@ function viewTeacher(app) {
       loadCfg: () => store.getPrizeCfg(), saveCfg: (c) => store.setPrizeCfg(c), toast,
     })).catch((e) => { pc.innerHTML = `<p class="muted">تعذّر تحميل حاسبة الجوائز: ${esc(e.message)}</p>`; }); }
     { const oc = $('#cordCard', body); if (oc) mountCertOrd(oc, months); }
+    drawCarT($('#carT', body));
     { const qh = $('#qasrHost', body); if (qh) import('./qasr.js').then((m) => qh.isConnected && m.mountQasrTeacher(qh, { toast, openModal, closeModal, confirmBox, students: D.students, classes: D.classes, teacherName: s.name || '', sendPush: (id) => sendPush(id) })).catch((e) => (qh.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`)); }
     $('#mArch', body).onclick = openResultsArchive;
     $('#mAllC', body).onclick = (e) => downloadAllCerts(e.currentTarget);
@@ -6305,6 +6355,32 @@ function viewTeacher(app) {
     }));
   }
   /** اختيار طلاب (مجمّعين حسب الصف، مع بحث) */
+  /** 🚗 وضع السيارة: من يراه، والقارئ الافتراضي */
+  async function drawCarT(host) {
+    if (!host) return;
+    let c = {};
+    try { c = (await store.getCarCfg()) || {}; } catch {}
+    c = { mode: 'none', pns: [], classes: [], reciter: '', ...c };
+    const save = async () => { try { await store.setCarCfg({ mode: c.mode, pns: c.pns, classes: c.classes, reciter: c.reciter }); toast('حُفظ ✓'); } catch (e) { toast('تعذّر الحفظ: ' + (e.code || e.message)); } paint(); };
+    const nm = (pn) => D.students.find((x) => x.id === pn)?.name || pn;
+    const paint = () => {
+      if (!host.isConnected) return;
+      const n = c.mode === 'all' ? D.students.length : c.mode === 'pns' ? c.pns.length : c.mode === 'classes' ? D.students.filter((x) => c.classes.includes(x.classId)).length : 0;
+      host.innerHTML = `<div class="row" style="justify-content:space-between"><h3 style="margin:0">🚗 وضع السيارة</h3><span class="pill ${c.mode === 'none' ? 'mute' : 'ok'}">${c.mode === 'none' ? 'مخفي' : `يراه ${ar(n)} طالباً`}</span></div>
+        <p class="small muted" style="margin:0">مراجعة صوتية بلا نظر للشاشة: القارئ يبدأ الآية والطالب يكملها، بأربع طرق (أكمل الآية، ما بعدها؟، بالتناوب، استماع). تُحتسب الآيات المتقنة همّةً كالتدريب الحر، والأخطاء تُضاف لدفتر أخطائه.</p>
+        <b class="small">من يرى هذه الميزة؟</b>
+        <div class="chips">${[['all', '👥 الجميع'], ['pns', '🎯 طلاب معيّنون'], ['classes', '🏫 صفوف'], ['none', '🚫 لا أحد']].map(([k, t]) => `<button type="button" data-cm="${k}" class="${c.mode === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+        ${c.mode === 'pns' ? `<div class="row" style="gap:6px;flex-wrap:wrap">${c.pns.slice(0, 12).map((p) => `<span class="pill">${esc(nm(p))}</span>`).join('')}${c.pns.length > 12 ? `<span class="pill mute">+ ${ar(c.pns.length - 12)}</span>` : ''}<button class="btn sm" type="button" id="carPk">${c.pns.length ? '✏️ تعديل الطلاب' : '➕ اختر الطلاب'}</button></div>` : ''}
+        ${c.mode === 'classes' ? `<div class="row" style="gap:10px;flex-wrap:wrap">${D.classes.map((k) => `<label class="row small" style="gap:5px"><input type="checkbox" data-cc="${esc(k.id)}" ${c.classes.includes(k.id) ? 'checked' : ''}> ${k.guest ? '🧳 ' : ''}${esc(k.name)}</label>`).join('')}</div>` : ''}
+        <label class="row small" style="gap:6px">القارئ الافتراضي<select id="carRc"><option value="">الذي اختاره الطالب في الإعدادات</option>${RECITERS.map((r) => `<option value="${r.id}" ${c.reciter === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>
+        <p class="small muted" style="margin:0">💡 يظهر للطالب مربع «🚗 وضع السيارة» في صفحته وزر في «تدريب حر». ومن لا يراه يظهر له المربع «قريباً». وهو للراكب لا للسائق.</p>`;
+      $$('[data-cm]', host).forEach((b) => (b.onclick = () => { c.mode = b.dataset.cm; if (c.mode === 'pns' && !c.pns.length) { paint(); return pickStudents(c.pns, (L) => { c.pns = L; save(); }, 'من يرى وضع السيارة؟'); } save(); }));
+      const pk = $('#carPk', host); if (pk) pk.onclick = () => pickStudents(c.pns, (L) => { c.pns = L; save(); }, 'من يرى وضع السيارة؟');
+      $$('[data-cc]', host).forEach((i) => (i.onchange = () => { c.classes = i.checked ? [...new Set([...c.classes, i.dataset.cc])] : c.classes.filter((x) => x !== i.dataset.cc); save(); }));
+      $('#carRc', host).onchange = (e) => { c.reciter = e.target.value; save(); };
+    };
+    paint();
+  }
   function pickStudents(cur, done, title = 'اختر الطلاب') {
     const sel = new Set(cur || []);
     openModal(`<div class="stack"><h3 style="margin:0">🎯 ${esc(title)}</h3><input type="search" id="pkQ" placeholder="ابحث بالاسم"><div class="pk-list" id="pkL"></div><div class="row"><button class="btn primary" type="button" id="pkOk">تم</button><button class="btn" type="button" data-close>إلغاء</button></div></div>`, (m) => {

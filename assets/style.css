@@ -2271,3 +2271,79 @@ html.pg-lock, html.pg-lock body { overflow: hidden; overscroll-behavior: none; }
 .pk-it{display:flex;gap:6px;align-items:center;padding:4px 14px;font-size:13.5px}
 .guest-card{border:2px dashed rgba(13,92,70,.35)}
 .ch-per select,.lim-box #chPerSt,.lim-box #chPerN{width:auto;min-width:0}
+/* 🚗 وضع السيارة: شاشة داكنة كاملة بخط كبير */
+html.car-on, html.car-on body { overflow: hidden; }
+.car-ov { position: fixed; inset: 0; z-index: 9000; background: radial-gradient(circle at 50% 28%, #0f2a22, #06110d 72%); color: #e8f3ee; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.car-setup, .car-run, .car-sum { max-width: 520px; margin: 0 auto; padding: 18px 16px calc(24px + env(safe-area-inset-bottom)); box-sizing: border-box; min-height: 100%; }
+.car-hd { display: flex; align-items: center; justify-content: space-between; }
+.car-hd h2 { margin: 4px 0; font-size: 22px; }
+.car-x { background: rgba(255,255,255,.1); color: #fff; border: 0; border-radius: 50%; width: 42px; height: 42px; font-size: 18px; cursor: pointer; }
+.car-note { color: #a9c9bc; font-size: 13.5px; margin: 6px 0 12px; line-height: 1.7; }
+.car-opt { display: flex; gap: 12px; align-items: center; width: 100%; text-align: start; background: rgba(255,255,255,.06); border: 1.5px solid rgba(255,255,255,.12); color: inherit; font: inherit; border-radius: 16px; padding: 12px; margin-bottom: 8px; cursor: pointer; }
+.car-opt.on { border-color: #4ade80; background: rgba(74,222,128,.12); }
+.car-opt .i { font-size: 26px; }
+.car-opt b { display: block; font-size: 15px; }
+.car-opt small { color: #a9c9bc; font-size: 12.5px; }
+.car-sp { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: -2px 0 10px; }
+.car-sp[hidden] { display: none; }
+.car-sp select, .car-rc select { flex: 1; min-width: 0; background: #0c1f19; color: #fff; border: 1.5px solid #2f5c4c; border-radius: 12px; padding: 9px; font: inherit; }
+.car-sp label { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.car-sp input { width: 70px; background: #0c1f19; color: #fff; border: 1.5px solid #2f5c4c; border-radius: 12px; padding: 8px; font: inherit; }
+.car-lb { display: block; font-size: 14px; margin: 12px 0 6px; }
+.car-rc { display: flex; gap: 8px; align-items: center; }
+.car-seg { display: grid; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); gap: 6px; }
+.car-seg button { background: rgba(255,255,255,.06); color: #e8f3ee; border: 1.5px solid rgba(255,255,255,.14); border-radius: 12px; padding: 10px 4px; font: inherit; font-size: 13px; cursor: pointer; }
+.car-seg button.on { background: #14806a; border-color: #4ade80; font-weight: 800; }
+.car-seg button:disabled { opacity: .35; }
+.car-desc { font-size: 12.5px; color: #a9c9bc; margin: 6px 2px 0; }
+.car-go { display: block; width: 100%; border: 0; border-radius: 18px; padding: 16px; margin-top: 14px; font: inherit; font-size: 18px; font-weight: 800; color: #fff; background: linear-gradient(90deg, #0a5c46, #14806a); cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+.car-go.gold { background: #ffd666; color: #3b2603; }
+.car-warn { font-size: 12.5px; color: #ffe3a3; background: rgba(255,214,102,.1); border-radius: 12px; padding: 9px 11px; margin-top: 10px; line-height: 1.7; }
+.car-run { display: flex; flex-direction: column; align-items: center; }
+.car-top { width: 100%; display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: #8fb3a5; }
+.car-prog { width: 100%; height: 5px; background: #16342a; border-radius: 9px; margin: 8px 0 18px; overflow: hidden; }
+.car-prog i { display: block; height: 100%; width: 0; background: #4ade80; transition: width 1s linear; }
+.car-st { font-size: 16px; color: #bfe3d4; margin-bottom: 8px; font-weight: 700; text-align: center; }
+.car-ay { font-size: clamp(24px, 6.4vw, 32px); line-height: 2; text-align: center; color: #fff; min-height: 130px; width: 100%; }
+.car-ay .q { color: #ffd666; }
+.car-ay .dot { color: #3d6b5a; }
+.car-ay .bad { color: #fca5a5; text-decoration: underline wavy #f87171; text-underline-offset: 8px; }
+.car-orb { width: 150px; height: 150px; border-radius: 50%; margin: 18px 0 8px; display: grid; place-items: center; position: relative; transition: background .3s; background: radial-gradient(circle, #335247 0, #1a3029 55%, transparent 72%); }
+.car-orb i { font-style: normal; font-size: 52px; }
+.car-orb::before, .car-orb::after { content: ""; position: absolute; inset: -14px; border-radius: 50%; border: 2px solid rgba(255,255,255,.15); }
+.car-orb::after { inset: -30px; border-color: rgba(255,255,255,.07); }
+.car-orb.spk { background: radial-gradient(circle, #ffd666 0, #d9950f 55%, transparent 72%); box-shadow: 0 0 60px rgba(255,214,102,.4); }
+.car-orb.mic { background: radial-gradient(circle, #4ade80 0, #14806a 55%, transparent 72%); box-shadow: 0 0 70px rgba(74,222,128,.45); animation: carPulse 1.6s ease-in-out infinite; }
+.car-orb.ok { background: radial-gradient(circle, #86efac 0, #16a34a 55%, transparent 72%); }
+.car-orb.no { background: radial-gradient(circle, #fca5a5 0, #dc2626 55%, transparent 72%); }
+@keyframes carPulse { 50% { transform: scale(1.05); } }
+.car-wave { display: flex; gap: 4px; align-items: center; height: 40px; visibility: hidden; }
+.car-wave.on { visibility: visible; }
+.car-wave i { width: 5px; height: 6px; border-radius: 4px; background: #4ade80; transition: height .08s; }
+.car-lbl { font-size: 18px; font-weight: 800; margin-top: 4px; text-align: center; }
+.car-fb { font-size: 16px; color: #fca5a5; margin-top: 6px; text-align: center; min-height: 24px; }
+.car-btns { display: flex; gap: 10px; width: 100%; margin-top: auto; padding-top: 22px; }
+.car-b { flex: 1; text-align: center; border: 2px solid #2f5c4c; border-radius: 20px; padding: 16px 8px; font: inherit; font-size: 17px; font-weight: 800; color: #e8f3ee; background: #0c1f19; cursor: pointer; }
+.car-b.end { border-color: #7f1d1d; }
+.car-sum { text-align: center; }
+.car-sum h2 { margin: 18px 0 8px; font-size: 24px; }
+.car-big { font-size: 48px; font-weight: 800; color: #ffd666; }
+.car-sub { font-size: 14px; color: #bfe3d4; }
+.car-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0; }
+.car-tiles div { background: rgba(255,255,255,.08); border-radius: 14px; padding: 12px 6px; }
+.car-tiles b { display: block; font-size: 22px; }
+.car-tiles span { font-size: 12px; color: #bfe3d4; }
+.car-weak { text-align: start; background: rgba(255,255,255,.07); border-radius: 14px; padding: 10px 12px; font-size: 14px; }
+.car-weak p { margin: 5px 0; font-family: 'Noto Naskh Arabic', serif; }
+.car-sbtn { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.car-sbtn .car-b { margin-top: 8px; }
+.ft-t.car { background: linear-gradient(135deg, #0f2a22, #14806a 70%, #4ade80); }
+.feat.f4 { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 480px) { .feat.f4 { grid-template-columns: repeat(2, 1fr); } .feat.f4 .ft-t { min-height: 84px; } }
+.car-cta { display: flex; gap: 12px; align-items: center; justify-content: space-between; background: linear-gradient(135deg, #0f2a22, #14806a); color: #fff; border-radius: 16px; padding: 12px 14px; margin-bottom: 12px; }
+.car-cta b { display: block; font-size: 15px; }
+.car-cta span { font-size: 12.5px; opacity: .9; }
+.car-cta .btn { white-space: nowrap; }
+.car-adm .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.car-adm .chips button { border: 1.5px solid var(--line, #d7e3dc); background: transparent; color: inherit; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.car-adm .chips button.on { border-color: #0a5c46; background: #e6f3ed; color: #0a5c46; font-weight: 700; }

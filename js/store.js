@@ -312,6 +312,8 @@ const local = {
   async getHeroReg() { return LS.get('heroReg', null); },
   // 🏰 أرض المقرأة ووقف المصاحف
   async getQasrCfg() { return LS.get('qasrCfg', null); },
+  async getCarCfg() { return LS.get('carCfg', null); },
+  async setCarCfg(c) { LS.set('carCfg', { ...c, at: now() }); },
   async setQasrCfg(c) { LS.set('qasrCfg', c); },
   async listPlots() { return Object.entries(LS.get('plots', {})).map(([id, v]) => ({ id, ...v })); },
   myUid() { const s = LS.get('session', null); return s?.student ? 'u' + s.student.id : ''; },
@@ -840,6 +842,8 @@ async function makeCloud() {
     // ✋ التسجيل المسبق في بطولة الأبطال: leaderboard/heroReg (إعداد المعلم) و leaderboard/heroRegs (كل طالب مفتاحه)
     // 🏰 أرض المقرأة: leaderboard/qasrCfg، وقطع الأرض في plots/{c_r}، والشراء يُخصم من المحفظة في الدفعة نفسها
     async getQasrCfg() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'qasrCfg')); return d.exists() ? d.data() : null; },
+    async getCarCfg() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'carCfg')); return d.exists() ? d.data() : null; },
+    async setCarCfg(c) { await setDoc(doc(db, 'leaderboard', 'carCfg'), { ...c, at: now() }); },
     async setQasrCfg(c) { await setDoc(doc(db, 'leaderboard', 'qasrCfg'), c); },
     async listPlots() { await ensureAnon(); return list('plots'); },
     myUid() { return auth.currentUser?.uid || ''; },
