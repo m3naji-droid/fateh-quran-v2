@@ -175,11 +175,19 @@ $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal' || e.
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); });
 setChBoost((day) => boostX(day, 'ch'));
 /** ألقاب الشهر الماضي تظهر تحت أسماء الفائزين طوال هذا الشهر (بعد إعلان نتائجه) */
+/** وفي نظام الجولات: ألقاب الجولة الماضية تظهر طوال الجولة الحالية، ويتغيّر اللقب عند إعلان الجولة التالية */
 function loadMonthTitles() {
   const [y, m] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date()).split('-').map(Number);
   const py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1, ym = `${py}-${String(pm).padStart(2, '0')}`;
   const name = new Date(Date.UTC(py, pm - 1, 15)).toLocaleDateString('ar', { month: 'long' });
-  store.getMonthResult(ym).then((r) => setMonthTitles(monthTitlesFrom(r, name))).catch(() => {});
+  const monthly = () => store.getMonthResult(ym).then((r) => setMonthTitles(monthTitlesFrom(r, name)));
+  store.getCountdown().then(async (c) => {
+    if (!c?.start) return monthly();
+    // الجولة الماضية انتهت عند بداية الجولة الحالية (المفتاح نفسه الذي تُحفظ به نتيجتها)
+    const key = 'r' + new Date(Date.parse(c.start) + 3 * 3600e3).toISOString().slice(0, 16).replace(/[-:T]/g, '');
+    const r = await store.getMonthResult(key).catch(() => null);
+    if (r) setMonthTitles(monthTitlesFrom(r, 'الجولة الماضية')); else return monthly();
+  }).catch(() => monthly().catch(() => {}));
 } // التحديات المُرسلة في فترة «النقاط المضاعفة» تُضاعف نقاطها
 /** رقم عشري بالأرقام العربية (منزلة واحدة) — متاح في كل الصفحات */
 function arDec(x) { return ar(String(Math.round(x * 10) / 10).replace('.', '٫')); }

@@ -170,14 +170,17 @@ const PV = () => Object.fromEntries(Object.keys(GLOW).map((g) => ['__pv_' + g, {
 let LOOKS = {};
 /* ألقاب الشهر الماضي: { رقم الطالب: { t: 'قارئ الصف', r: 1, m: 'نوفمبر' } } تظهر تحت اسم الفائز طوال الشهر التالي */
 let MT = {};
+/** تاج أوائل المرحلة: ذهبي للأول، وفضي للثاني، وبرونزي للثالث */
+const CROWN = { 1: ['#fcd34d', '#b45309', 'تاج ذهبي'], 2: ['#e5e7eb', '#6b7280', 'تاج فضي'], 3: ['#e7a76b', '#7c3d12', 'تاج برونزي'] };
+export function crown(r) { const [f, s, t] = CROWN[r] || CROWN[3]; return `<svg class="lk-crown c${r}" viewBox="0 0 24 18" role="img" aria-label="${t}"><path d="M2 15.5h20L20.6 5.2l-5.1 4.2L12 1.8 8.5 9.4 3.4 5.2z" fill="${f}" stroke="${s}" stroke-width="1.3" stroke-linejoin="round"/><rect x="2" y="15" width="20" height="2.4" rx="1" fill="${s}"/><circle cx="12" cy="1.9" r="1.5" fill="${f}" stroke="${s}"/><circle cx="3.2" cy="5" r="1.3" fill="${f}" stroke="${s}"/><circle cx="20.8" cy="5" r="1.3" fill="${f}" stroke="${s}"/></svg>`; }
 export function setMonthTitles(m) { MT = m || {}; document.querySelectorAll?.('[data-lk]').forEach((el) => delete el.dataset.lkSig); decorateAll(); }
-/** ألقاب الشهر من نتيجة شهر معلنة (أوائل المرحلة وأوائل كل صف، حتى المركز الثالث) */
+/** ألقاب الشهر (أو الجولة) من نتيجة معلنة: أوائل كل صف حتى الثالث، وأوائل المرحلة الثلاثة يتقدّمون بتيجانهم */
 export function monthTitlesFrom(res, monthName) {
   const out = {};
-  if (!res || res.round) return out;
+  if (!res) return out;
   const ord = ['', 'الأول', 'الثاني', 'الثالث'];
   Object.values(res.byClass || {}).forEach((L) => (L || []).slice(0, 3).forEach((x, i) => { if (x?.id && x.points > 0) out[x.id] = { t: i === 0 ? 'قارئ الصف' : `${ord[i + 1]} في الصف`, r: i + 1, m: monthName }; }));
-  (res.stage || []).slice(0, 3).forEach((x, i) => { if (x?.id && x.points > 0 && (!out[x.id] || i === 0)) out[x.id] = { t: i === 0 ? 'شيخ المرحلة' : `${ord[i + 1]} على المرحلة`, r: i + 1, m: monthName, st: 1 }; });
+  (res.stage || []).slice(0, 3).forEach((x, i) => { if (x?.id && x.points > 0) out[x.id] = { t: i === 0 ? 'شيخ المرحلة' : `${ord[i + 1]} على المرحلة`, r: i + 1, m: monthName, st: 1 }; });
   return out;
 }
 export const setLooks = (m) => { LOOKS = { ...PV(), ...(m || {}) }; decorateAll(); };
@@ -194,7 +197,7 @@ function decorate(el) {
   el.querySelectorAll(':scope > .lk-i, :scope > .lk-t, :scope > .lk-gx, :scope > .lk-m').forEach((x) => x.remove());
   el.classList.remove('lk', 'lk-f-green', 'lk-f-silver', 'lk-f-stars', 'lk-f-gold', 'lk-f-crown', 'lk-g', ...[...el.classList].filter((c) => c.startsWith('lk-g-')));
   el.style.removeProperty('--lkc');
-  if (M) { el.classList.add('lk'); el.insertAdjacentHTML('beforeend', `<span class="lk-m r${M.r}${M.st ? ' st' : ''}">${M.r === 1 ? (M.st ? '👑' : '🏆') : M.r === 2 ? '🥈' : '🥉'} ${esc(M.t)} · ${esc(M.m)}</span>`); }
+  if (M) { el.classList.add('lk'); el.insertAdjacentHTML('beforeend', `<span class="lk-m r${M.r}${M.st ? ' st' : ''}">${M.st ? crown(M.r) : M.r === 1 ? '🏆' : M.r === 2 ? '🥈' : '🥉'} ${esc(M.t)}، ${esc(M.m)}</span>`); }
   if (!L) return;
   el.classList.add('lk');
   if (L.f) el.classList.add('lk-f-' + L.f);
