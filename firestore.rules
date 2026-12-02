@@ -46,6 +46,13 @@ service cloud.firestore {
       let r1 = getAfter(/databases/$(database)/documents/roster/$(pn)).data;
       return r1.get('wallet', {}).get('spent', 0) >= r0.get('wallet', {}).get('spent', 0);
     }
+    // 🎉 دعابة الخريطة: تُخصم من محفظة المرسل ٥ عملات على الأكثر في الدفعة نفسها
+    function fxSpendOk(pn) {
+      let r0 = get(/databases/$(database)/documents/roster/$(pn)).data;
+      let r1 = getAfter(/databases/$(database)/documents/roster/$(pn)).data;
+      let d = r1.get('wallet', {}).get('spent', 0) - r0.get('wallet', {}).get('spent', 0);
+      return d >= 0 && d <= 5;
+    }
     function isTeacher() {
       return signedIn() && exists(/databases/$(database)/documents/teachers/$(request.auth.uid));
     }
@@ -260,10 +267,24 @@ service cloud.firestore {
             && plotSpendOk(request.resource.data.pn));
       allow update: if isTeacher()
         || (signedIn() && resource.data.uid == request.auth.uid
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lv', 'mat', 'dome', 'items', 'ext', 'at', 'name'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lv', 'mat', 'dome', 'items', 'ext', 'at', 'name', 'sk', 'lit', 'noFx'])
             && plotSpendOk(resource.data.pn))
-        || (signedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes'])
-            && request.resource.data.get('likes', {}).diff(resource.data.get('likes', {})).affectedKeys().hasOnly([request.auth.uid]));
+        // الزوار: «ما شاء الله» (likes) وأثر الزيارة (vis) وسجل الزوار (gb)، كل زائر مفتاحه فقط
+        || (signedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes', 'vis', 'gb'])
+            && request.resource.data.get('likes', {}).diff(resource.data.get('likes', {})).affectedKeys().hasOnly([request.auth.uid])
+            && request.resource.data.get('vis', {}).diff(resource.data.get('vis', {})).affectedKeys().hasOnly([request.auth.uid])
+            && request.resource.data.get('gb', {}).diff(resource.data.get('gb', {})).affectedKeys().hasOnly([request.auth.uid]));
+      allow delete: if isTeacher();
+    }
+    // 🎉 دعابات الخريطة (صاروخ، بالون، حمامة، ورود، بالون ماء، ألعاب نارية): لا تهدم شيئاً، وتظهر للجميع
+    match /mapfx/{id} {
+      allow read: if signedIn();
+      allow create: if isTeacher()
+        || (signedIn() && request.resource.data.uid == request.auth.uid && isStudent(request.resource.data.from)
+            && request.resource.data.keys().hasOnly(['kind', 'from', 'fromName', 'fromPlot', 'to', 'toName', 'plot', 'msg', 'at', 're', 'uid'])
+            && request.resource.data.kind in ['rocket', 'balloon', 'pigeon', 'roses', 'water', 'fw']
+            && request.resource.data.from != request.resource.data.to
+            && fxSpendOk(request.resource.data.from));
       allow delete: if isTeacher();
     }
     // أرشيف الأوقاف المكتملة

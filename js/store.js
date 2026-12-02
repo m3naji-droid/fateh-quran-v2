@@ -323,6 +323,12 @@ const local = {
   async savePlot(id, patch, pn, spent) { const m = LS.get('plots', {}); m[id] = { ...(m[id] || {}), ...patch }; LS.set('plots', m); if (pn) this._spend(pn, spent); },
   async likePlot(id, uidKey) { const m = LS.get('plots', {}); if (m[id]) { m[id].likes = { ...(m[id].likes || {}), [uidKey]: true }; LS.set('plots', m); } },
   async delPlot(id) { const m = LS.get('plots', {}); delete m[id]; LS.set('plots', m); },
+  // 🎉 دعابات الخريطة واحتفالاتها (mapfx)، وزيارات القصور وسجل زوارها
+  async sendFx(v, pn, spent) { const m = LS.get('mapfx', {}), id = uid(); m[id] = { ...v, uid: 'u' + (v.from || 'teacher') }; LS.set('mapfx', m); if (pn) this._spend(pn, spent); return id; },
+  async listFxSince(iso) { return Object.entries(LS.get('mapfx', {})).map(([id, v]) => ({ id, ...v })).filter((x) => x.at >= iso); },
+  async listFxBy(k, pn) { return Object.entries(LS.get('mapfx', {})).map(([id, v]) => ({ id, ...v })).filter((x) => x[k] === pn); },
+  async delFx(id) { const m = LS.get('mapfx', {}); delete m[id]; LS.set('mapfx', m); },
+  async plotMark(id, field, uidKey, val) { const m = LS.get('plots', {}); if (m[id]) { m[id][field] = { ...(m[id][field] || {}), [uidKey]: val }; LS.set('plots', m); } },
   _spend(pn, spent) { const r = LS.get('roster', {}); if (r[pn] && spent != null) { r[pn].wallet = { ...(r[pn].wallet || {}), spent }; LS.set('roster', r); } },
   async getWaqf() { return LS.get('waqf', null); },
   async setWaqf(c) { LS.set('waqf', c); },
@@ -856,6 +862,13 @@ async function makeCloud() {
     async savePlot(id, patch, pn, spent) { const b = writeBatch(db); b.update(doc(db, 'plots', id), patch); if (pn) b.update(doc(db, 'roster', pn), { 'wallet.spent': spent }); await b.commit(); },
     async likePlot(id) { await updateDoc(doc(db, 'plots', id), { ['likes.' + auth.currentUser.uid]: true }); },
     async delPlot(id) { await deleteDoc(doc(db, 'plots', id)); },
+    // 🎉 دعابات الخريطة: تُخصم العملات من محفظة المرسل في الدفعة نفسها
+    async sendFx(v, pn, spent) { const r = doc(collection(db, 'mapfx')), b = writeBatch(db); b.set(r, { ...v, uid: auth.currentUser.uid }); if (pn && spent != null) b.update(doc(db, 'roster', pn), { 'wallet.spent': spent }); await b.commit(); return r.id; },
+    async listFxSince(iso) { await ensureAnon(); return (await getDocs(query(collection(db, 'mapfx'), where('at', '>=', iso), limit(300)))).docs.map((d) => ({ id: d.id, ...d.data() })); },
+    async listFxBy(k, pn) { await ensureAnon(); return (await getDocs(query(collection(db, 'mapfx'), where(k, '==', pn), limit(300)))).docs.map((d) => ({ id: d.id, ...d.data() })); },
+    async delFx(id) { await deleteDoc(doc(db, 'mapfx', id)); },
+    // زيارة القصر (vis) وسجل الزوار (gb): كل زائر يكتب مفتاحه فقط
+    async plotMark(id, field, uidKey, val) { await updateDoc(doc(db, 'plots', id), { [field + '.' + auth.currentUser.uid]: val }); },
     // 📖 وقف المصاحف: leaderboard/waqf (المعلم) و leaderboard/waqfDon (كل طالب مفتاحه، ويُخصم من محفظته في الدفعة نفسها)
     async getWaqf() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'waqf')); return d.exists() ? d.data() : null; },
     async setWaqf(c) { await setDoc(doc(db, 'leaderboard', 'waqf'), c); },

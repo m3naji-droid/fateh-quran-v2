@@ -55,6 +55,7 @@ function voiceWk(v) {
 /* ---- إعلانات غنية: ألبوم صور، ورسالة صوتية، وزر ينقل الطالب ---- */
 /* أقسام المعلم: [المفتاح، الاسم، الرمز، رئيسي في شريط الجوال] */
 const TNAV = [['home', 'لوحة اليوم', '🏠', 1], ['subs', 'الواجبات والتسليم', '📥', 1], ['watch', 'المتابعة', '👀', 1], ['honor', 'لوحة الشرف', '🏆', 1],
+  ['comp', 'التحديات والمسابقات', '⚔️'], ['shop', 'المتجر والمكافآت', '🛍️'], ['qasr', 'أرض المقرأة', '🏰'], ['waqf', 'وقف المقرأة', '🕌'], ['car', 'وضع السيارة', '🚗'],
   ['ann', 'الإعلانات', '📢'], ['fb', 'رأيك يهمنا', '💬'], ['reports', 'التقارير', '📊'], ['settings', 'الإعدادات', '⚙️']];
 /* أقسام «الواجبات والتسليم» الداخلية: [المفتاح، الاسم، الرمز] */
 const TSUB = [['subs', 'التسليمات', '📥'], ['tasks', 'الواجبات', '📝'], ['people', 'الصفوف والطلاب', '👥'], ['errors', 'الأخطاء والدرجات', '🎯'], ['iqra', 'اقرأ وارتقِ', '📖'], ['play', 'العب وتعلّم', '🎮']];
@@ -1283,6 +1284,7 @@ function viewStudent(app) {
     store.logActivity(me.id, day, kind, sec).catch((e) => console.warn('activity', e));
     const st = streakOf(activeDays());
     const k = $('#kpiStreak', app); if (k) k.innerHTML = `<b>🔥 ${ar(st.days)}</b><span>أيام متتالية</span>`;
+    syncPlot();
     if (st.days > before && before > 0 && !celebrateStreak()) toast(`🔥 سلسلتك الآن ${ar(st.days)} أيام متتالية. أحسنت!`);
     const T = pref.get('actT_' + me.id, []); T.push(Date.now()); pref.set('actT_' + me.id, T.slice(-60));
     setTimeout(() => checkAch(), 800);
@@ -2057,7 +2059,7 @@ function viewStudent(app) {
     const srv = await store.chToday(me.id).catch(() => null);
     return Math.max(local, srv || 0);
   }
-  async function newChallenge() {
+  async function newChallenge(pre = null) {
     openModal('<div class="loading">جارٍ تحميل زملائك…</div>');
     chCfg = (await store.getChallengeCfg().catch(() => null)) || chCfg; // أحدث إعداد للمعلم (الإيقاف ونوع التحدي)
     await loadLimits();
@@ -2081,6 +2083,8 @@ function viewStudent(app) {
       <p class="small muted" style="margin:0">المقطع حتى ٢٠ آية. بلا تلميح، ومحاولة واحدة لكلٍّ منكما، وكلاكما بالنوع نفسه. يصل زميلك إشعار، وأمامكما ${ar(CH_HOURS)} ساعة.</p>
       <div class="row"><button class="btn primary" type="submit">أرسل التحدي</button><button class="btn" type="button" data-close>إلغاء</button></div></form>`;
     const m = $('#modalBody');
+    // من حمامة التحدي في أرض المقرأة: الزميل مختار مسبقاً إن كان متاحاً
+    if (pre) { const sel = $('#chMate', m); if ([...sel.options].some((o) => o.value === pre)) sel.value = pre; else toast('هذا الزميل ليس متاحاً لك في التحديات الآن، فاختر غيره.'); }
     let rng = { ...init };
     bindRangePicker(m, 'cx', (r) => (rng = r));
     $('#chForm', m).onsubmit = async (e) => {
@@ -2348,7 +2352,8 @@ function viewStudent(app) {
       FEAT.qasr = { on: qasrVisible(c, me.id) }; FEAT.waqf = { on: !!w && w.status !== 'off' && qasrVisible(w, me.id), w };
       const on = FEAT.qasr.on || FEAT.waqf.on; paintFeat();
       if (on !== qasrOn) { qasrOn = on; if ($('#stBody', app) && !offQasr) draw(); }
-      if (FEAT.qasr.on) store.listPlots().then((L) => { const p = L.find((x) => x.pn === me.id && !x.main); FEAT.qasr.lv = p ? p.lv || 0 : null; paintFeat(); }).catch(() => {});
+      if (FEAT.qasr.on) store.listPlots().then((L) => { const p = L.find((x) => x.pn === me.id && !x.main); FEAT.qasr.lv = p ? p.lv || 0 : null; FEAT.qasr.plot = p || null; paintFeat(); syncPlot(); }).catch(() => {});
+      if (FEAT.qasr.on) store.listFxBy('to', me.id).then((L) => { const s0 = pref.get('fxSeen_' + me.id, ''); FEAT.qasr.gifts = L.filter((x) => x.at > s0 && Date.now() - Date.parse(x.at) < 7 * 864e5).length; paintFeat(); }).catch(() => {});
       if (FEAT.waqf.on) store.getWaqfDon().then((d) => import('./qasr.js').then((m) => { FEAT.waqf.sum = m.waqfSum(w, d).sum; paintFeat(); })).catch(() => {});
     }).catch(() => {});
     // 🚗 وضع السيارة: لمن اختارهم المعلم
@@ -2511,7 +2516,10 @@ function viewStudent(app) {
       import('./qasr.js').then((m) => { if (gone2 || tab !== 'qasr' || !body.isConnected) return; const v0 = qasrView; qasrView = 'map'; offQasr = m.mountQasrStudent(body, { view: v0, me, toast, confetti, openModal, closeModal, confirmBox,
         coins: () => myCoins(), spent: () => RW?.wallet?.spent || 0, uid: () => store.myUid?.() || '', className: cls?.name || '',
         onSpend: (n) => { RW = { ...RW, wallet: { ...(RW?.wallet || {}), spent: n } }; const b = $('[data-tab="rewards"]', app); if (b) b.textContent = `🏅 خزانتي · 🪙 ${ar(myCoins())}`; },
-        stats: () => ({ cups: (lookOf(me.id)?.tt || []).length, certs: notifs.filter((n) => n.win).length }) }); }).catch((e) => { body.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`; }); }
+        stats: () => ({ cups: (lookOf(me.id)?.tt || []).length, certs: notifs.filter((n) => n.win).length }),
+        celeb: () => store.getBoard().then((b) => b?.fx || null).catch(() => null),
+        challengeWith: (pn) => newChallenge(pn),
+        fxSeen: () => pref.get('fxSeen_' + me.id, ''), setFxSeen: (t) => { pref.set('fxSeen_' + me.id, t); FEAT.qasr && (FEAT.qasr.gifts = 0); paintFeat(); } }); }).catch((e) => { body.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`; }); }
     if (tab === 'play') { body.innerHTML = '<div class="loading">جارٍ تحميل الرحلة…</div>'; let gone = false; offPlay = () => { gone = true; }; import('./play/play.js').then((m) => { if (!gone && tab === 'play' && body.isConnected) offPlay = m.mountPlayStudent(body, { me, toast, confetti }); }).catch((e) => { body.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`; }); }
     if (tab === 'settings') drawStSettings(body);
   }
@@ -2672,13 +2680,21 @@ function viewStudent(app) {
    * قائمة «صاحب الهمة العالية» في جوال الطالب: نقاطه فيها من سجلات تدريبه المحفوظة نفسها
    * (وما ينتظر الإرسال)، فتتحدّث فوراً. لا يُكتب شيء، وأي خطأ يعيد القائمة المنشورة كما هي.
    */
+  /** 🏰 يكتب في قصره: هل تدرّب اليوم (نوافذ مضيئة ليلاً) وطول سلسلته (قوس قزح من ٧ أيام) */
+  function syncPlot() {
+    const p = FEAT.qasr?.plot; if (!p) return;
+    const days = activeDays(), d = riyadhDay(), st = streakOf(days).days, lit = days.has(d) ? d : p.lit || '';
+    const sk = { n: st, d: st ? d : (p.sk?.d || '') };
+    if (p.lit === lit && p.sk?.n === sk.n && p.sk?.d === sk.d) return;
+    store.savePlot(p.id, { lit, sk }).then(() => { p.lit = lit; p.sk = sk; }).catch(() => {});
+  }
   /* مربعات الميزات أعلى صفحة الطالب: ملوّنة إن فعّلها المعلم، و«قريباً» إن لم يفعّلها */
   function paintFeat() {
     const host = $('#featT', app); if (!host) return;
     const W = FEAT.waqf?.w, per = W?.per || 400, units = W ? W.units || Math.round((W.target || 0) / per) : 0, done = W && FEAT.waqf.sum != null ? Math.min(units, Math.floor(FEAT.waqf.sum / per)) : null;
     const T = [
       { k: 'play', ic: '🎮', t: 'العب وتعلّم', on: playOn, sub: FEAT.stars ? `⭐ ${ar(FEAT.stars)} ${FEAT.stars === 1 ? 'نجمة' : FEAT.stars === 2 ? 'نجمتان' : FEAT.stars <= 10 ? 'نجوم' : 'نجمة'}` : 'تعلّم بالألعاب' },
-      { k: 'qasr', ic: '🏰', t: 'قصري', on: !!FEAT.qasr?.on, sub: FEAT.qasr?.lv == null ? 'اختر أرضك' : `المرحلة ${ar(FEAT.qasr.lv)} من ١٢`, p: FEAT.qasr?.lv != null ? FEAT.qasr.lv / 12 : null },
+      { k: 'qasr', ic: '🏰', t: 'قصري', on: !!FEAT.qasr?.on, sub: FEAT.qasr?.gifts ? `🎁 ${ar(FEAT.qasr.gifts)} ${FEAT.qasr.gifts === 1 ? 'دعابة جديدة' : FEAT.qasr.gifts === 2 ? 'دعابتان' : 'جديدة'}` : FEAT.qasr?.lv == null ? 'اختر أرضك' : `المرحلة ${ar(FEAT.qasr.lv)} من ١٢`, p: FEAT.qasr?.lv != null ? FEAT.qasr.lv / 12 : null },
       { k: 'car', ic: '🚗', t: 'وضع السيارة', on: !!FEAT.car?.on, sub: 'راجع بصوتك' },
       { k: 'waqf', ic: (W?.type === 'masjid' ? '🕌' : W?.type === 'water' ? '💧' : W?.type === 'lib' ? '📚' : '📖'), t: W?.type && W.type !== 'mushaf' ? 'الوقف' : 'وقف المصاحف', on: !!FEAT.waqf?.on, sub: W?.status === 'delivered' ? '✅ تمّ الوقف' : done != null ? `${ar(done)} من ${ar(units)}` : 'شارك بعملاتك', p: done != null && units ? done / units : null },
     ];
@@ -3090,7 +3106,7 @@ function viewTeacher(app) {
   if (/^#\/teacher\/feedback/.test(location.hash)) { tab = 'fb'; const k = location.hash.split('/')[3]; if (k) { fbSelInit = decodeURIComponent(k).replace('~', '|'); fbViewInit = 'fb'; } history.replaceState(null, '', '#/teacher'); }
   let repMonthDeep = null;
   if (/^#\/teacher\/report/.test(location.hash)) { tab = 'reports'; repMonthDeep = location.hash.split('/')[3] || null; history.replaceState(null, '', '#/teacher'); }
-  if (/^#\/teacher\/review/.test(location.hash)) { tab = 'honor'; history.replaceState(null, '', '#/teacher'); }
+  if (/^#\/teacher\/review/.test(location.hash)) { tab = 'comp'; history.replaceState(null, '', '#/teacher'); }
   if (/^#\/teacher\/late/.test(location.hash)) { tab = 'tasks'; history.replaceState(null, '', '#/teacher'); }
   if (/^#\/teacher\/redo/.test(location.hash)) { tab = 'subs'; history.replaceState(null, '', '#/teacher'); }
   if (/^#\/teacher\/watch/.test(location.hash)) { tab = 'watch'; history.replaceState(null, '', '#/teacher'); }
@@ -3225,15 +3241,15 @@ function viewTeacher(app) {
     refreshPush(tOwner);
     loadFb(); loadLate(); pendingAiQueue();
     Promise.all([store.listAllChallenges(), store.getChallengeCfg().catch(() => null), store.listAllHimma().catch((e) => { console.warn('himma', e); return []; })]).then(([L, cfg, H]) => {
-      setChPts(cfg?.pts, cfg?.ptsHist); D.challenges = L; D.himma = H; schedulePublish(); if (tab === 'honor') drawBody();
+      setChPts(cfg?.pts, cfg?.ptsHist); D.challenges = L; D.himma = H; schedulePublish(); if (tab === 'honor' || tab === 'comp') drawBody();
       // بعد التحميل الأول: متابعة لحظية، فكل تدريب أو تحدٍّ يعيد حساب اللوحة ونشرها خلال ثوانٍ
       D._offHm?.(); D._offCh?.();
       let hj = '', cj = '';
       D._offHm = store.watchAllHimma((H2) => { const j = JSON.stringify(H2.map((h) => [h.pn, h.d, h.hp, h.hm, h.hs])); if (j === hj) return; const first = !hj; hj = j; D.himma = H2; if (!first) { liveBump('hm'); schedulePublish(1000); } });
       D._offCh = store.watchAllChallenges((L2) => { const j = JSON.stringify(L2.map((c) => [c.id, c.status, c.ra?.p, c.rb?.p, c.cancelled])); if (j === cj) return; const first = !cj; cj = j; D.challenges = L2; if (!first) { liveBump('ch'); schedulePublish(1000); } });
     }).catch((e) => console.warn('challenges', e));
-    store.listSeasons().then((L) => { D.seasons = L; schedulePublish(); if (tab === 'honor') drawBody(); }).catch((e) => console.warn('seasons', e));
-    store.listKhatmas().then((L) => { D.khatmas = L; schedulePublish(); if (tab === 'honor') drawBody(); }).catch((e) => console.warn('khatmas', e));
+    store.listSeasons().then((L) => { D.seasons = L; schedulePublish(); if (tab === 'comp') drawBody(); }).catch((e) => console.warn('seasons', e));
+    store.listKhatmas().then((L) => { D.khatmas = L; schedulePublish(); if (tab === 'comp') drawBody(); }).catch((e) => console.warn('khatmas', e));
     loadHeroesT();
     loadIqraT();
     loadPlayT();
@@ -3430,7 +3446,12 @@ function viewTeacher(app) {
       tasks: [open.length ? `${ar(open.length)} مفتوحة${soon ? ` · ينتهي أحدها ${relDay(soon)}` : ''}` : 'لا واجبات مفتوحة'],
       people: [`${ar(D.students.length)} طالباً · ${ar(D.classes.length)} صفوف`],
       ann: ['أرسل إعلاناً أو صمّمه'],
-      honor: [`الفائزون بعد ${nWord(daysLeft, 'يوم', 'يومين', 'أيام', 'يوماً')} · المتجر وصوت الأسبوع`],
+      honor: [`الفائزون بعد ${nWord(daysLeft, 'يوم', 'يومين', 'أيام', 'يوماً')} · الجوائز والشهادات`],
+      comp: ['تحدي الزملاء والأبطال والمواسم والختمات', pendingReviews().length, 'r'],
+      shop: ['المتجر وأسعار المكافآت'],
+      qasr: ['تجوّل في القصور وزرها، والدعابات'],
+      waqf: ['الوقف الحقيقي بعملات الطلاب'],
+      car: ['مراجعة صوتية، وصوت «أعِد»'],
       iqra: [badgeVal.iqra ? `${badgeVal.iqra} بانتظار مراجعتك` : 'خطة الضعاف في القراءة', badgeVal.iqra ? 1 : 0, 'r'],
       play: ['دروس المنهج على شكل ألعاب', 0, ''],
       errors: ['أكثر الأخطاء ودرجاتها'],
@@ -3526,12 +3547,12 @@ function viewTeacher(app) {
       }
     }
     if (tab !== 'home') { const h = $('#tHero', app); if (h) h.innerHTML = ''; }
-    ({ home: drawHome, subs: drawSubs, watch: drawWatch, tasks: drawTasks, people: drawPeople, ann: drawAnn, errors: drawErrors, honor: drawHonorT, iqra: drawIqraT, play: drawPlayT, fb: drawFb, reports: drawReports, settings: drawSettings })[tab](body);
+    ({ home: drawHome, subs: drawSubs, watch: drawWatch, tasks: drawTasks, people: drawPeople, ann: drawAnn, errors: drawErrors, honor: drawHonorT, comp: drawCompT, shop: drawShopTab, qasr: drawQasrTab, waqf: drawWaqfTab, car: drawCarTab, iqra: drawIqraT, play: drawPlayT, fb: drawFb, reports: drawReports, settings: drawSettings })[tab](body);
     sectionize(body);
   }
 
   /* --- الأقسام مربعات: التبويبات الطويلة تُعرض أقسامها مربعات في الأعلى، والنقر يفتح القسم وحده --- */
-  const SECT_TABS = new Set(['iqra', 'settings', 'honor', 'reports', 'watch']);
+  const SECT_TABS = new Set(['iqra', 'settings', 'honor', 'comp', 'reports', 'watch']);
   const FIXED_SEC = new Set(['honor']); // أقسام ثابتة الشريط، يظهر قسم واحد دائماً
   let secObs = null;
   let secGen = 0;
@@ -5312,6 +5333,14 @@ function viewTeacher(app) {
       board.lists = L.lists;
       Object.entries(L.ranks).forEach(([pn, r]) => { if (ranks[pn]) ranks[pn].lists = r; });
     } catch (e) { console.warn('lists', e); }
+    // 🎉 احتفالات أرض المقرأة: الأول في الشرف وأوائل الصفوف، وأعلى همّة اليوم، والصف الفائز، ومن أسهموا في ختمة اكتملت اليوم
+    try {
+      const day = riyadhDay(), M = Object.entries(ranks).map(([pn, r]) => [pn, r.month || {}]);
+      const hm = (D.himma || []).filter((h) => h.d === day && h.hp > 0).sort((a, b) => b.hp - a.hp)[0];
+      const c0 = board.month?.classes?.[0], glow = new Set();
+      (D.khatmas || []).filter((k) => k.completedAt && Date.now() - Date.parse(k.completedAt) < 864e5).forEach((k) => contributors(k).forEach((c) => c.pn && glow.add(c.pn)));
+      board.fx = { d: day, top: M.find(([, r]) => r.stage === 1)?.[0] || null, cls: M.filter(([, r]) => r.cls === 1).map(([pn]) => pn), spot: hm?.pn || null, flag: c0 && c0.score > 0 ? c0.id : null, glow: [...glow].slice(0, 80) };
+    } catch (e) { console.warn('mapfx', e); }
     lastBoard = board;
     const json = JSON.stringify(board);
     if (json === lastBoardJson) return;
@@ -5350,31 +5379,17 @@ function viewTeacher(app) {
     // الأقسام بترتيب ثابت: شيخ المرحلة، التحدي الأكبر، تحدي الزملاء، صوت الأسبوع، المتجر، ثم البقية، والشهادات أخيراً
     body.innerHTML = `<div class="card stack" style="gap:10px;margin-bottom:16px"><h3>👑 شيخ المرحلة</h3><p class="small muted" style="margin:0">لوحة الشرف كما يراها الطلاب: شيخ المرحلة، وقارئ كل صف، وتحدي الصفوف.</p><div id="hbBoard"></div></div>
       <div class="card stack" style="gap:10px;margin-bottom:16px"><h3>🗡️ التحدي الأكبر</h3><p class="small muted" style="margin:0">قائمتا «المتحدي الأكبر» و«صاحب الهمة العالية».</p><div id="lsT" class="lists-wrap"></div></div>
-      <div class="card stack" style="gap:8px;margin-bottom:16px" id="chAdm"></div>
-      <div class="card stack" style="gap:10px;margin-bottom:16px" id="voiceT"></div>
-      <div class="card stack" style="gap:10px;margin-bottom:16px" id="shopT"></div>
-      <div class="card stack" style="gap:10px;margin-bottom:16px" id="revT"></div>
-      <div class="card stack hero-adm" style="gap:10px;margin-bottom:16px" id="hrAdm"></div>
-      <div class="card stack" style="gap:10px;margin-bottom:16px" id="ssAdm"></div>
-      <div class="card stack" style="gap:10px;margin-bottom:16px" id="khAdm"></div>
       <div class="card cr-launch" style="margin-bottom:16px"><div><h3 style="margin:0">📺 وضع عرض الفصل</h3><span class="small muted">لوحة الشرف بحركة احتفالية، وتحدي الصفوف، وآية اليوم، وأبطال الأسبوع على البروجكتر. تتبدل كل ١٥ ثانية، وتتنقل بالأسهم.</span></div>
         <div class="row"><select id="crScope" aria-label="لمن العرض؟"><option value="stage">المرحلة كلها (شيخ المرحلة)</option>${D.classes.map((c) => `<option value="${esc(c.id)}">${esc(c.name)} (قارئ الصف)</option>`).join('')}</select><button class="btn primary" type="button" id="crGo">▶ ابدأ العرض</button></div></div>
       <div class="card stack" style="gap:10px;margin-bottom:16px" id="przCard"></div>
       <div class="card stack" style="gap:10px;margin-bottom:16px" id="cordCard"></div>
-      <div id="qasrT" style="margin-bottom:16px"><h3 style="margin:0 0 10px">🏰 أرض المقرأة والوقف</h3><div class="stack" id="qasrHost"></div></div>
-      <div class="card stack car-adm" style="gap:10px;margin-bottom:16px" id="carT"></div>
       <div class="card stack month-card" style="gap:10px;margin-bottom:16px">
         <div class="row" style="justify-content:space-between"><h3>🎓 الشهادات والنتائج والأرشيف</h3><span class="small muted" id="mStat"></span></div>
         ${CDCFG.v?.start ? `<p class="small" style="margin:0">🏁 أنت على <b>نظام الجولات</b>: تُحسب النتائج عند موعد العداد ${CDCFG.v.auto ? 'وتُعلن تلقائياً' : 'ثم تراجعها وتعلنها'}، ${CDCFG.v.reset === false ? 'وتستمر النقاط في التراكم بعدها' : 'ثم تُصفَّر النقاط وتبدأ جولة جديدة'}. تعدّل ذلك من «⚙️ تعديل موعد العد التنازلي» في لوحة اليوم.</p>` : '<p class="small" style="margin:0">في أول كل شهر راجع نتائج الشهر الماضي ثم أعلنها: يصل لكل طالب إشعار بترتيبه، ويحصل الخمسة الأوائل في كل صف وفي المرحلة على شهادة تقدير.</p>'}
         <p class="small muted" style="margin:0">كل نتيجة معلنة (شهراً كانت أو جولة) تُحفظ مع فائزيها وشهاداتهم في «📚 أرشيف النتائج».</p>
         <div class="row">${months.length ? `<select id="mPick" style="max-width:220px">${months.map((m) => `<option value="${m}">${esc(monthLabel(m))}${m === cur ? ' (الشهر الحالي)' : ''}</option>`).join('')}</select><button class="btn primary" type="button" id="mGo">راجع النتائج</button>` : '<span class="muted small">لا توجد تسليمات بعد.</span>'}<button class="btn" type="button" id="mArch">📚 الأرشيف والشهادات</button><button class="btn gold" type="button" id="mAllC">⬇️ كل الشهادات دفعة واحدة</button></div>
       </div>`;
-    drawRevT($('#revT', body)); drawVoiceT($('#voiceT', body)); drawShopT($('#shopT', body));
-    drawKhAdmin($('#khAdm', body));
-    drawHeroAdmin($('#hrAdm', body));
-    drawSeasonAdmin($('#ssAdm', body));
     $('#crGo', body).onclick = () => startClassroom($('#crScope', body).value);
-    drawChAdmin($('#chAdm', body));
     { const L = computeLists(D.challenges || [], D.himma || [], D.students, new Date(), roundPer());
       mountLists($('#lsT', body), L.lists, { classes: D.classes, onExport: (k, st) => exportList(L.lists, k, st) }); }
     mountBoard($('#hbBoard', body), { ...board, at: null }, { classes: D.classes, pickClass: true });
@@ -5387,8 +5402,6 @@ function viewTeacher(app) {
       loadCfg: () => store.getPrizeCfg(), saveCfg: (c) => store.setPrizeCfg(c), toast,
     })).catch((e) => { pc.innerHTML = `<p class="muted">تعذّر تحميل حاسبة الجوائز: ${esc(e.message)}</p>`; }); }
     { const oc = $('#cordCard', body); if (oc) mountCertOrd(oc, months); }
-    drawCarT($('#carT', body));
-    { const qh = $('#qasrHost', body); if (qh) import('./qasr.js').then((m) => qh.isConnected && m.mountQasrTeacher(qh, { toast, openModal, closeModal, confirmBox, students: D.students, classes: D.classes, teacherName: s.name || '', sendPush: (id) => sendPush(id) })).catch((e) => (qh.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`)); }
     $('#mArch', body).onclick = openResultsArchive;
     $('#mAllC', body).onclick = (e) => downloadAllCerts(e.currentTarget);
     const pick = $('#mPick', body);
@@ -5399,6 +5412,37 @@ function viewTeacher(app) {
     }
     schedulePublish();
   }
+
+  /* --- ⚔️ التحديات والمسابقات --- */
+  function drawCompT(body) {
+    body.innerHTML = `<div class="card stack" style="gap:10px;margin-bottom:16px" id="revT"></div>
+      <div class="card stack" style="gap:8px;margin-bottom:16px" id="chAdm"></div>
+      <div class="card stack hero-adm" style="gap:10px;margin-bottom:16px" id="hrAdm"></div>
+      <div class="card stack" style="gap:10px;margin-bottom:16px" id="ssAdm"></div>
+      <div class="card stack" style="gap:10px;margin-bottom:16px" id="khAdm"></div>
+      <div class="card stack" style="gap:10px;margin-bottom:16px" id="voiceT"></div>`;
+    drawRevT($('#revT', body)); drawChAdmin($('#chAdm', body)); drawHeroAdmin($('#hrAdm', body)); drawSeasonAdmin($('#ssAdm', body)); drawKhAdmin($('#khAdm', body)); drawVoiceT($('#voiceT', body));
+  }
+  /* --- 🛍️ المتجر والمكافآت --- */
+  function drawShopTab(body) { body.innerHTML = '<div class="card stack" style="gap:10px;margin-bottom:16px" id="shopT"></div>'; drawShopT($('#shopT', body)); }
+  /* --- 🏰 أرض المقرأة: يتجول المعلم في الخريطة ويزور القصور، ثم الإعدادات والدعابات --- */
+  const qasrTctx = (part) => ({ toast, openModal, closeModal, confirmBox, students: D.students, classes: D.classes, teacherName: s.name || '', sendPush: (id) => sendPush(id), part });
+  function drawQasrTab(body) {
+    body.innerHTML = '<div id="qasrObs" class="q-obs" style="margin-bottom:16px"><div class="loading">جارٍ تجهيز الخريطة…</div></div><div class="stack" id="qasrHost"></div>';
+    import('./qasr.js').then((m) => {
+      const ob = $('#qasrObs', body), qh = $('#qasrHost', body); if (!ob || !qh) return;
+      offQasrT?.(); offQasrT = m.mountQasrStudent(ob, { observer: true, view: 'map', me: { id: '__teacher', name: s.name || 'المعلم', classId: '' }, toast, confetti, openModal, closeModal, confirmBox, coins: () => 0, spent: () => 0, onSpend: () => {}, uid: () => store.myUid?.() || 'teacher', className: '', teacherName: s.name || 'المعلم', stats: () => ({ cups: 0, certs: 0 }), celeb: () => mapCeleb() });
+      m.mountQasrTeacher(qh, qasrTctx('qasr'));
+    }).catch((e) => { body.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`; });
+  }
+  function drawWaqfTab(body) {
+    body.innerHTML = '<div class="stack" id="qasrHost"></div>';
+    import('./qasr.js').then((m) => { const qh = $('#qasrHost', body); if (qh) m.mountQasrTeacher(qh, qasrTctx('waqf')); }).catch((e) => { body.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`; });
+  }
+  function drawCarTab(body) { body.innerHTML = '<div class="card stack car-adm" style="gap:10px;margin-bottom:16px" id="carT"></div>'; drawCarT($('#carT', body)); }
+  let offQasrT = null;
+  /** احتفالات الخريطة من بيانات المعلم الحالية (كما تُنشر للطلاب) */
+  function mapCeleb() { return lastBoard?.fx || null; }
 
   /* --- المواسم والمسابقات (للمعلم) --- */
   function drawSeasonAdmin(host) {
@@ -5473,7 +5517,7 @@ function viewTeacher(app) {
     try { for (let i = 0; i < items.length; i += 200) { const r = await sendPushBatch(items.slice(i, i + 200)); if (r) pushed = { sent: (pushed?.sent || 0) + r.sent, deferred: (pushed?.deferred || 0) + (r.deferred || 0) }; } } catch (e) { console.warn(e); }
     closeModal();
     toast(`أُعلنت نتائج ${x.name} لـ${nWord(ok, 'طالب واحد', 'طالبين', 'طلاب', 'طالباً')}، ومُنحت ${nWord(Object.keys(badges).length, 'شارة واحدة', 'شارتان', 'شارات', 'شارة')}${pushed && pushed.sent ? `، ووصل إشعار إلى ${ar(pushed.sent)} جهازاً` : ''}${fail ? `، وتعذر ${ar(fail)}` : ''}.`);
-    if (tab === 'honor') drawBody();
+    if (tab === 'comp') drawBody();
   }
 
   /* --- ختمات الصفوف (للمعلم) --- */
@@ -5621,7 +5665,7 @@ function viewTeacher(app) {
     const sw = $('#rgSetW', host); if (sw) sw.onclick = async () => { const v = $('#rgWhen', host).value; const t = v ? new Date(v).getTime() : 0; if (!t || t < Date.now() + 60e3) return toast('اختر موعداً قادماً.'); try { await store.patchHeroReg({ closeMs: t, closeAt: new Date(t).toISOString() }); toast('غُيّر موعد إغلاق التسجيل.'); } catch (e) { toast('تعذر: ' + (e.code || e.message)); } regTickT(); };
     const off = $('#rgOff', host); if (off) off.onclick = async () => { if (!(await confirmBox('إلغاء التسجيل والبطولة المنتظرة؟ يختفي المربع من صفحات الطلاب.', 'إلغاء التسجيل'))) return; try { await store.patchHeroReg({ status: 'off' }); toast('أُلغي التسجيل.'); } catch (e) { toast('تعذر: ' + (e.code || e.message)); } regTickT(); };
   }
-  const heroRedraw = () => { clearTimeout(heroDrawT); heroDrawT = setTimeout(() => { const h = document.getElementById('hrAdm'); if (h && tab === 'honor') drawHeroAdmin(h); heroModal?.(); }, 300); };
+  const heroRedraw = () => { clearTimeout(heroDrawT); heroDrawT = setTimeout(() => { const h = document.getElementById('hrAdm'); if (h && tab === 'comp') drawHeroAdmin(h); heroModal?.(); }, 300); };
   let heroModal = null;
   async function heroTick(x) {
     if (heroBusy || x.status !== 'running' || !D.hMatches?.[x.id]) return;

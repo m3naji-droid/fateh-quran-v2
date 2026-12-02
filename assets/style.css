@@ -2347,3 +2347,28 @@ html.car-on, html.car-on body { overflow: hidden; }
 .car-adm .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .car-adm .chips button { border: 1.5px solid var(--line, #d7e3dc); background: transparent; color: inherit; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
 .car-adm .chips button.on { border-color: #0a5c46; background: #e6f3ed; color: #0a5c46; font-weight: 700; }
+/* 🎉 دعابات أرض المقرأة */
+.q3-l.fx{background:#fff7e6;color:#7a4a00;border:1.5px solid #ffd666;font-size:11px}
+.q3-l.fx small{color:#0d5c46}
+.qs-inbox{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:start;border:0;border-radius:14px;padding:10px 12px;font:inherit;color:#3b2603;background:linear-gradient(90deg,#ffd666,#ffe9a8);cursor:pointer;animation:qsPulse 1.8s ease-in-out infinite}
+.qs-inbox span{font-size:12px;opacity:.85}
+@keyframes qsPulse{50%{box-shadow:0 0 0 6px rgba(255,214,102,.35)}}
+.qs-gifts{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.qs-gifts button{display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center;border:1.5px solid var(--line,#dfe6e2);background:var(--card,#fff);color:inherit;border-radius:14px;padding:10px 6px;font:inherit;cursor:pointer}
+.qs-gifts button span{font-size:30px}
+.qs-gifts button small{font-size:11px;color:var(--muted,#6b7c73);line-height:1.5}
+.qs-gifts button:disabled{opacity:.45;cursor:not-allowed}
+.qs-gifts button:not(:disabled):hover{border-color:#0d5c46}
+.qs-msgs{display:flex;flex-wrap:wrap;gap:6px}
+.qs-msgs button{border:1.5px solid #ffd666;background:#fff9e8;color:#5a3a00;border-radius:999px;padding:7px 12px;font:inherit;font-size:13px;cursor:pointer}
+.qs-block{background:#fff3e0;color:#8a5a07;border-radius:12px;padding:10px;font-size:13px}
+.qs-inb{display:flex;flex-direction:column;gap:6px;max-height:55vh;overflow:auto}
+.qs-inb>div{display:flex;align-items:center;gap:8px;border:1px solid var(--line,#e3e9e5);border-radius:12px;padding:8px}
+.qs-inb .ic{font-size:24px}
+.qs-inb .tx{flex:1;font-size:13px}
+.qs-inb .tx small{display:block;color:var(--muted,#6b7c73);font-size:11px}
+.qs-inb .bt{display:flex;gap:4px}
+.qs-gb{background:rgba(13,92,70,.06);border-radius:12px;padding:8px 10px}
+.qs-gb p{display:flex;justify-content:space-between;gap:8px;margin:4px 0;font-size:13px}
+.qs-gb small{color:var(--muted,#6b7c73)}
+.q-obs .qs-card{margin-top:0}

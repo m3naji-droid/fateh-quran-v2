@@ -3,13 +3,17 @@
 let T = null;
 export async function loadThree() { if (!T) T = await import('./vendor/three/three.module.js'); return T; }
 
-export const isNight = () => { const h = new Date().getHours(); return h >= 18 || h < 5; };
+/** الوقت بتوقيت الرياض (ساعة عشرية) والطور: نهار، أو غروب/فجر، أو ليل */
+export const riyadhHour = (d = new Date()) => ((d.getUTCHours() + 3) % 24) + d.getUTCMinutes() / 60;
+export const phase = (h = riyadhHour()) => (h >= 18.4 || h < 4.6 ? 'night' : (h >= 17 && h < 18.4) || (h >= 4.6 && h < 6) ? 'dusk' : 'day');
+export const isNight = () => phase() === 'night';
 const AR = (n) => String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d]);
 
 /* ------------------------------------------------ المشهد العام: كاميرا تدور بالإصبع، ولمس الأجسام، وعناوين فوقها */
 export class Scene3D {
   constructor(host, { night = isNight(), shadows = true, onTap = null, minD = 8, maxD = 90, target = [0, 2, 0], dist = 40, ang = 0.55, el = 0.42, fov = 42, bg = null } = {}) {
     this.host = host; this.night = night; this.onTap = onTap; this.minD = minD; this.maxD = maxD;
+    this.phase = night ? 'night' : phase() === 'dusk' ? 'dusk' : 'day';
     this.cam = { ang, el, dist, tx: target[0], ty: target[1], tz: target[2] }; this.anim = []; this.labels = []; this.tween = null; this.dead = false;
     const W = host.clientWidth || 360, H = host.clientHeight || 420;
     this.R = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'low-power' });
@@ -78,6 +82,8 @@ export class Scene3D {
     });
   }
   setLabels(L) { this.labels = L; this.lbl.innerHTML = ''; }
+  addLabel(l) { this.labels.push(l); this.lbl.innerHTML = ''; return l; }
+  dropLabel(l) { const i = this.labels.indexOf(l); if (i >= 0) { this.labels.splice(i, 1); this.lbl.innerHTML = ''; } }
   snapshot() { this.R.render(this.S, this.C); return this.R.domElement.toDataURL('image/png'); }
   dispose() {
     if (this.dead) return; this.dead = true; cancelAnimationFrame(this.raf); this.ro?.disconnect();
@@ -121,9 +127,10 @@ function mats(night) {
 
 export function sky(sc, night) {
   const S = sc.S, { tex } = kit(S);
-  S.background = tex(4, 256, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); if (night) { g.addColorStop(0, '#071330'); g.addColorStop(0.7, '#1d3a78'); g.addColorStop(1, '#3a5aa0'); } else { g.addColorStop(0, '#4f9fe8'); g.addColorStop(1, '#d9eeff'); } x.fillStyle = g; x.fillRect(0, 0, w, h); });
-  S.add(new T.HemisphereLight(night ? 0x6d8cff : 0xffffff, 0x8a6a3a, night ? 0.55 : 1.1));
-  const sun = new T.DirectionalLight(night ? 0xaac4ff : 0xfff1d0, night ? 0.8 : 2.2); sun.position.set(20, 32, 16); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+  const dusk = !night && sc.phase === 'dusk';
+  S.background = tex(4, 256, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); if (night) { g.addColorStop(0, '#071330'); g.addColorStop(0.7, '#1d3a78'); g.addColorStop(1, '#3a5aa0'); } else if (dusk) { g.addColorStop(0, '#3b4f8f'); g.addColorStop(0.55, '#f08a5d'); g.addColorStop(1, '#ffd08a'); } else { g.addColorStop(0, '#4f9fe8'); g.addColorStop(1, '#d9eeff'); } x.fillStyle = g; x.fillRect(0, 0, w, h); });
+  S.add(new T.HemisphereLight(night ? 0x6d8cff : dusk ? 0xffc9a0 : 0xffffff, 0x8a6a3a, night ? 0.55 : dusk ? 0.8 : 1.1));
+  const sun = new T.DirectionalLight(night ? 0xaac4ff : dusk ? 0xffa060 : 0xfff1d0, night ? 0.8 : dusk ? 1.5 : 2.2); sun.position.set(20, 32, 16); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, far: 120 }); sun.shadow.camera.updateProjectionMatrix(); S.add(sun);
   if (night) { const p = []; for (let i = 0; i < 300; i++) { const th = Math.random() * 6.28, ph = 0.15 + Math.random() * 1.2; p.push(150 * Math.cos(th) * Math.cos(ph), 150 * Math.sin(ph), 150 * Math.sin(th) * Math.cos(ph)); } const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); S.add(new T.Points(g, new T.PointsMaterial({ color: 0xffffff, size: 0.7 }))); }
 }
@@ -210,7 +217,7 @@ export function buildWaqfHouse(sc, { detail = true, fill = 0 } = {}) {
 
 /* ------------------------------------------------ الخريطة: N×N قطعة، والوسط لدار الوقف */
 export function plotXY(id, N, P = 34) { const [c, r] = id.split('_').map(Number); return [(c - (N - 1) / 2) * P, (r - (N - 1) / 2) * P]; }
-export function buildMap(sc, { N, plots, me, sel, center, waqfFill = 0 }) {
+export function buildMap(sc, { N, plots, me, sel, center, waqfFill = 0, lit = null }) {
   const K = kit(sc.S), M = mats(sc.night), P = 34, half = (N * P) / 2, { box, add } = K;
   sky(sc, sc.night);
   add(new T.CylinderGeometry(half * 1.5, half * 1.55, 2, 64), M.sand, 0, -1.2, 0, sc.S);
@@ -232,6 +239,8 @@ export function buildMap(sc, { N, plots, me, sel, center, waqfFill = 0 }) {
     const tile = add(tileG, id === sel ? tm.sel : mine ? tm.mine : p ? tm.own : tm.free, x, 0.1, z, sc.S); tile.userData.tap = { kind: 'plot', id }; sc.pick.push(tile); tiles[id] = tile;
     if (p) {
       const { G } = p.main ? buildExt(sc, p.ext || 0, { detail: false }) : buildPalace(sc, { lv: p.lv || 0, mat: p.mat, dome: p.dome, name: '' }, { detail: false });
+      // ليلاً: نوافذ قصر من لم يتدرّب اليوم مطفأة
+      if (sc.night && lit && !lit.has(p.pn)) { const off = (MATS.off ||= new T.MeshStandardMaterial({ color: 0x1a2340, roughness: 0.6 })); G.traverse((o) => { if (o.isMesh && o.material === M.win) o.material = off; }); }
       mergeStatic(G); G.scale.setScalar(p.main ? 0.95 : 1.05); G.position.set(x, 0, z); G.traverse((o) => (o.castShadow = o.receiveShadow = false));
       G.userData.tap = { kind: 'plot', id }; sc.S.add(G); sc.pick.push(G);
       const likes = Object.keys(p.likes || {}).length;
@@ -341,3 +350,178 @@ export function mergeStatic(G) {
   keep.forEach((o) => G.add(o));
   return G;
 }
+
+/* ------------------------------------------------ 🎉 المؤثرات: دعابات الزملاء واحتفالات الخريطة (لا تهدم شيئاً) */
+let DOT = null;
+const dotTex = () => DOT || (DOT = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'), g = x.createRadialGradient(16, 16, 0, 16, 16, 16); g.addColorStop(0, '#fff'); g.addColorStop(0.4, 'rgba(255,255,255,.9)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 32, 32); const t = new T.CanvasTexture(c); return t; })());
+const CANDY = [0xff4d8d, 0xffd23f, 0x4ade80, 0x60a5fa, 0xc084fc, 0xff8c42, 0xffffff];
+const FIRE = [[0xffd23f, 0xff8c42], [0x60a5fa, 0xffffff], [0xff4d8d, 0xffd23f], [0x4ade80, 0xa7f3d0], [0xc084fc, 0xff4d8d]];
+/** p = [x, z] موضع القصر، وارتفاع القصر نحو ١٥ */
+export function fxKit(sc) {
+  const S = sc.S, std = (o) => new T.MeshStandardMaterial(o), live = [];
+  const own = (o) => { S.add(o); live.push(o); return o; };
+  const kill = (o) => { S.remove(o); o.traverse?.((q) => { q.geometry?.dispose?.(); q.material?.dispose?.(); }); };
+  /** انفجار جزيئات ملونة */
+  function burst(x, y, z, { n = 150, colors = CANDY, speed = 13, life = 1.9, size = 1.3, grav = -7, add = true } = {}) {
+    const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), vel = new Float32Array(n * 3), c = new T.Color();
+    for (let i = 0; i < n; i++) {
+      pos.set([x, y, z], i * 3);
+      const u = Math.random() * 2 - 1, th = Math.random() * 6.283, r = Math.sqrt(1 - u * u), v = speed * (0.55 + Math.random() * 0.45);
+      vel.set([r * Math.cos(th) * v, u * v, r * Math.sin(th) * v], i * 3);
+      c.set(colors[i % colors.length]); col.set([c.r, c.g, c.b], i * 3);
+    }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('color', new T.BufferAttribute(col, 3));
+    const m = new T.PointsMaterial({ size, map: dotTex(), vertexColors: true, transparent: true, depthWrite: false, blending: add ? T.AdditiveBlending : T.NormalBlending });
+    const P = new T.Points(g, m); S.add(P); let t = 0;
+    sc.anim.push((dt) => {
+      t += dt; const k = Math.pow(0.985, dt * 60);
+      for (let i = 0; i < n; i++) { vel[i * 3 + 1] += grav * dt; for (let j = 0; j < 3; j++) { vel[i * 3 + j] *= k; pos[i * 3 + j] += vel[i * 3 + j] * dt; } }
+      g.attributes.position.needsUpdate = true; m.opacity = Math.max(0, 1 - (t / life) ** 2);
+      if (t >= life) { S.remove(P); g.dispose(); m.dispose(); return false; }
+    });
+  }
+  /** صاروخ ينطلق بقوس من a إلى b ثم ينفجر حلوى */
+  function rocket(a, b, done) {
+    const R = new T.Group(), body = std({ color: 0xffffff, metalness: 0.2, roughness: 0.4 }), red = std({ color: 0xe11d48 });
+    R.add(new T.Mesh(new T.CylinderGeometry(0.7, 0.7, 3.2, 16), body));
+    const nose = new T.Mesh(new T.ConeGeometry(0.7, 1.4, 16), red); nose.position.y = 2.3; R.add(nose);
+    for (let i = 0; i < 3; i++) { const f = new T.Mesh(new T.BoxGeometry(0.1, 1.1, 0.9), red); const an = (i / 3) * 6.283; f.position.set(Math.cos(an) * 0.7, -1.3, Math.sin(an) * 0.7); f.rotation.y = -an; R.add(f); }
+    const win = new T.Mesh(new T.SphereGeometry(0.32, 12, 8), std({ color: 0x60a5fa, emissive: 0x1d4ed8, emissiveIntensity: 0.6 })); win.position.set(0, 0.6, 0.62); R.add(win);
+    own(R); R.scale.setScalar(1.3);
+    const p0 = new T.Vector3(a[0], 4, a[1]), p1 = new T.Vector3(b[0], 17, b[1]), h = 26 + p0.distanceTo(p1) * 0.25, dur = 1.6 + p0.distanceTo(p1) / 120;
+    let t = 0, last = 0; const at = (k) => new T.Vector3().lerpVectors(p0, p1, k).setY(p0.y + (p1.y - p0.y) * k + h * 4 * k * (1 - k));
+    sc.anim.push((dt) => {
+      t += dt; const k = Math.min(1, t / dur), P = at(k), Q = at(Math.min(1, k + 0.02));
+      R.position.copy(P); R.lookAt(Q); R.rotateX(Math.PI / 2);
+      if (t - last > 0.04) { last = t; burst(P.x, P.y, P.z, { n: 6, colors: [0xffd23f, 0xff8c42, 0xcccccc], speed: 2, life: 0.7, size: 1.2, grav: 1 }); }
+      if (k >= 1) { kill(R); burst(p1.x, p1.y + 2, p1.z, { n: 220, colors: CANDY, speed: 15, life: 2.4, size: 1.5, grav: -6, add: false }); candies(b); done?.(); return false; }
+    });
+  }
+  /** حلوى ملونة تتساقط حول القصر وتبقى */
+  function candies(p, n = 40, inst = false) {
+    const G = own(new T.Group()); G.position.set(p[0], 0, p[1]);
+    const geo = new T.SphereGeometry(0.45, 8, 6), ms = CANDY.slice(0, 6).map((c) => std({ color: c, roughness: 0.3 }));
+    const L = []; for (let i = 0; i < n; i++) { const m = new T.Mesh(geo, ms[i % ms.length]); const an = Math.random() * 6.283, r = 6 + Math.random() * 9; m.position.set(Math.cos(an) * r, inst ? 0.5 : 18 + Math.random() * 8, Math.sin(an) * r); m.scale.set(1, 0.6, 1); G.add(m); L.push([m, 2 + Math.random() * 3]); }
+    sc.anim.push((dt) => { let go = false; L.forEach(([m, v]) => { if (m.position.y > 0.5) { m.position.y = Math.max(0.5, m.position.y - v * dt * 4); go = true; } }); return go; });
+  }
+  /** بالون رسالة يحوم فوق القصر */
+  function balloon(p, html, { color = 0xff4d8d, appear = true } = {}) {
+    const B = own(new T.Group()), y1 = 21;
+    const ball = new T.Mesh(new T.SphereGeometry(2.2, 24, 18), std({ color, roughness: 0.25, metalness: 0.1 })); ball.scale.set(1, 1.18, 1); B.add(ball);
+    const knot = new T.Mesh(new T.ConeGeometry(0.35, 0.6, 8), ball.material); knot.position.y = -2.7; knot.rotation.x = Math.PI; B.add(knot);
+    const str = new T.Mesh(new T.CylinderGeometry(0.04, 0.04, 6, 4), std({ color: 0xffffff })); str.position.y = -5.9; B.add(str);
+    const card = new T.Mesh(new T.BoxGeometry(2.4, 1.5, 0.1), std({ color: 0xfffaf0 })); card.position.y = -9; B.add(card);
+    B.position.set(p[0] + 5, appear ? 0 : y1, p[1] + 3);
+    const L = html ? sc.addLabel({ p: [p[0] + 5, y1 + 4, p[1] + 3], html, cls: 'fx' }) : null;
+    let t = 0;
+    sc.anim.push((dt) => { t += dt; B.position.y = Math.min(y1, appear ? t * 9 : y1) + Math.sin(t * 1.6) * 0.6; B.rotation.y = Math.sin(t * 0.7) * 0.3; if (L) L.p[1] = B.position.y + 4; return B.parent === S; });
+    return B;
+  }
+  /** حمامة تطير من a إلى b وتقف فوق القصر */
+  function pigeon(a, b, html, inst = false) {
+    const P = own(new T.Group()), w = std({ color: 0xffffff, roughness: 0.6, side: T.DoubleSide });
+    const bd = new T.Mesh(new T.SphereGeometry(0.9, 14, 10), w); bd.scale.set(1.5, 0.9, 0.9); P.add(bd);
+    const hd = new T.Mesh(new T.SphereGeometry(0.55, 12, 8), w); hd.position.set(1.3, 0.5, 0); P.add(hd);
+    const bk = new T.Mesh(new T.ConeGeometry(0.18, 0.5, 6), std({ color: 0xffa21a })); bk.position.set(1.85, 0.45, 0); bk.rotation.z = -Math.PI / 2; P.add(bk);
+    const env = new T.Mesh(new T.BoxGeometry(0.9, 0.6, 0.1), std({ color: 0xffe08a })); env.position.set(0.2, -0.9, 0); P.add(env);
+    const wings = [-1, 1].map((sd) => { const g = new T.Group(); const m = new T.Mesh(new T.PlaneGeometry(1.6, 2.4), w); m.position.z = sd * 1.2; m.rotation.x = Math.PI / 2; g.add(m); P.add(g); return [g, sd]; });
+    P.scale.setScalar(1.4);
+    const p0 = new T.Vector3(a[0], 20, a[1]), p1 = new T.Vector3(b[0], 17.5, b[1]), dur = inst ? 0.01 : 2.2 + p0.distanceTo(p1) / 70;
+    let t = 0, L = null;
+    sc.anim.push((dt) => {
+      t += dt; const k = Math.min(1, t / dur), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+      P.position.lerpVectors(p0, p1, e); P.position.y += Math.sin(k * Math.PI) * 10;
+      if (k < 1) P.lookAt(p1.x, P.position.y, p1.z), P.rotateY(-Math.PI / 2);
+      const flap = k < 1 ? Math.sin(t * 18) * 0.8 : Math.sin(t * 3) * 0.08 + 0.15;
+      wings.forEach(([g, sd]) => (g.rotation.x = sd * flap));
+      if (k >= 1 && html && !L) L = sc.addLabel({ p: [p1.x, p1.y + 4, p1.z], html, cls: 'fx' });
+      return P.parent === S;
+    });
+    return P;
+  }
+  /** مطر ورود يتساقط ويبقى على الأرض */
+  function roses(p, n = 90, inst = false) {
+    const G = own(new T.Group()); G.position.set(p[0], 0, p[1]);
+    const geo = new T.PlaneGeometry(0.7, 0.5), ms = [0xe11d48, 0xff6b9a, 0xffffff, 0xf43f5e].map((c) => std({ color: c, side: T.DoubleSide, roughness: 0.7 }));
+    const L = []; for (let i = 0; i < n; i++) { const m = new T.Mesh(geo, ms[i % 4]); const an = Math.random() * 6.283, r = Math.random() * 14; m.position.set(Math.cos(an) * r, inst ? 0.3 : 22 + Math.random() * 22, Math.sin(an) * r); m.rotation.set(Math.random() * 6, Math.random() * 6, 0); G.add(m); L.push([m, 2 + Math.random() * 2, Math.random() * 6]); }
+    let t = 0;
+    sc.anim.push((dt) => { t += dt; let go = false; L.forEach(([m, v, ph]) => { if (m.position.y > 0.3) { m.position.y = Math.max(0.3, m.position.y - v * dt * 2.2); m.position.x += Math.sin(t * 2 + ph) * dt * 1.5; m.rotation.x += dt * 2; m.rotation.z += dt * 1.3; go = true; } else { m.rotation.set(-Math.PI / 2, 0, ph); } }); return go; });
+  }
+  /** بالون ماء يسقط على القصر، ثم مظلة فوقه */
+  function water(p, done) {
+    const b = own(new T.Mesh(new T.SphereGeometry(1.4, 16, 12), std({ color: 0x38bdf8, transparent: true, opacity: 0.85, roughness: 0.1 })));
+    b.position.set(p[0], 45, p[1]); let t = 0;
+    sc.anim.push((dt) => { t += dt; b.position.y -= dt * (10 + t * 18); b.scale.set(1, 1.15 + Math.sin(t * 20) * 0.08, 1); if (b.position.y <= 16) { kill(b); burst(p[0], 16, p[1], { n: 180, colors: [0x38bdf8, 0xbae6fd, 0xffffff, 0x0ea5e9], speed: 11, life: 1.4, size: 1.2, grav: -18, add: false }); umbrella(p); done?.(); return false; } });
+  }
+  function umbrella(p) {
+    const U = own(new T.Group()); U.position.set(p[0], 14.5, p[1]);
+    const top = new T.Mesh(new T.SphereGeometry(9, 16, 6, 0, 6.283, 0, Math.PI / 2.4), new T.MeshStandardMaterial({ color: 0x38bdf8, side: T.DoubleSide, roughness: 0.5 }));
+    top.scale.y = 0.5; U.add(top);
+    const pole = new T.Mesh(new T.CylinderGeometry(0.2, 0.2, 4, 6), std({ color: 0x334155 })); pole.position.y = -1; U.add(pole);
+    for (let i = 0; i < 8; i++) { const s = new T.Mesh(new T.SphereGeometry(9.05, 2, 6, (i / 8) * 6.283, 0.39, 0, Math.PI / 2.4), new T.MeshStandardMaterial({ color: 0xffffff, side: T.DoubleSide })); s.scale.y = 0.5; U.add(s); }
+    let t = 0; U.scale.setScalar(0.01);
+    sc.anim.push((dt) => { t += dt; U.scale.setScalar(Math.min(1, t * 2)); U.rotation.y += dt * 0.2; return U.parent === S; });
+  }
+  /** ألعاب نارية فوق قصر: loop = تتكرر ما دام المشهد مفتوحاً */
+  function fireworks(p, { n = 4, big = true, loop = false } = {}) {
+    let t = 0, next = 0, shot = 0;
+    sc.anim.push((dt) => {
+      t += dt;
+      if (t >= next) {
+        const c = FIRE[Math.floor(Math.random() * FIRE.length)], x = p[0] + (Math.random() - 0.5) * 14, z = p[1] + (Math.random() - 0.5) * 14, y = (big ? 32 : 24) + Math.random() * 10;
+        // ذيل صاعد ثم انفجار
+        let k = 0; const y0 = 14;
+        sc.anim.push((d2) => { k += d2 / 0.6; burst(x, y0 + (y - y0) * Math.min(1, k), z, { n: 3, colors: [0xffe9a8], speed: 1, life: 0.4, size: 0.9, grav: 0 }); if (k >= 1) { burst(x, y, z, { n: big ? 170 : 90, colors: c, speed: big ? 14 : 9, life: 2, size: big ? 1.6 : 1.2, grav: -4 }); return false; } });
+        shot++; next = t + (loop ? 1.6 + Math.random() * 1.8 : 0.45 + Math.random() * 0.4);
+      }
+      return loop ? !sc.dead : shot < n;
+    });
+  }
+  /** كشاف ضوء يخرج من القصر ويتحرك في السماء */
+  function spotlight(p) {
+    const G = own(new T.Group()); G.position.set(p[0], 14, p[1]);
+    const cone = new T.Mesh(new T.ConeGeometry(5, 70, 24, 1, true), new T.MeshBasicMaterial({ color: 0xfff1b0, transparent: true, opacity: 0.16, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending }));
+    cone.position.y = 35; cone.rotation.x = Math.PI; const arm = new T.Group(); arm.add(cone); G.add(arm);
+    let t = 0; sc.anim.push((dt) => { t += dt; arm.rotation.z = Math.sin(t * 0.6) * 0.35; arm.rotation.x = Math.cos(t * 0.45) * 0.3; return G.parent === S; });
+  }
+  /** قوس قزح فوق القصر، يكبر مع طول السلسلة */
+  function rainbow(p, days = 7) {
+    const G = own(new T.Group()), k = Math.min(1.5, 0.8 + days / 30);
+    [0xef4444, 0xf97316, 0xfacc15, 0x22c55e, 0x3b82f6, 0x8b5cf6].forEach((c, i) => { const m = new T.Mesh(new T.TorusGeometry(16 - i * 0.9, 0.45, 6, 48, Math.PI), new T.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.75 })); G.add(m); });
+    G.position.set(p[0], 0, p[1] - 6); G.scale.setScalar(k);
+    let t = 0; sc.anim.push((dt) => { t += dt; G.children.forEach((m, i) => (m.material.opacity = 0.55 + Math.sin(t * 1.5 + i * 0.5) * 0.15)); return G.parent === S; });
+  }
+  /** راية الصف الفائز */
+  function flag(p, color = 0xffc23d) {
+    const G = own(new T.Group()); G.position.set(p[0] - 11, 0, p[1] - 11);
+    const pole = new T.Mesh(new T.CylinderGeometry(0.18, 0.18, 16, 6), std({ color: 0xe5e7eb, metalness: 0.6 })); pole.position.y = 8; G.add(pole);
+    const ball = new T.Mesh(new T.SphereGeometry(0.4, 10, 8), std({ color: 0xffc23d, metalness: 0.8 })); ball.position.y = 16.2; G.add(ball);
+    const geo = new T.PlaneGeometry(5, 3.2, 12, 1), fl = new T.Mesh(geo, std({ color, side: T.DoubleSide })); fl.position.set(2.6, 14, 0); G.add(fl);
+    const base = geo.attributes.position.array.slice(); let t = 0;
+    sc.anim.push((dt) => { t += dt; const a = geo.attributes.position.array; for (let i = 0; i < a.length; i += 3) { const x = base[i] + 2.5; a[i + 2] = Math.sin(x * 1.3 - t * 5) * 0.35 * (x / 5); } geo.attributes.position.needsUpdate = true; return G.parent === S; });
+  }
+  /** نجوم متلألئة حول القصر (الختمة) */
+  function sparkle(p) {
+    const n = 120, pos = []; for (let i = 0; i < n; i++) { const an = Math.random() * 6.283, r = 4 + Math.random() * 12; pos.push(p[0] + Math.cos(an) * r, 3 + Math.random() * 24, p[1] + Math.sin(an) * r); }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    const m = new T.PointsMaterial({ color: 0xffe08a, size: 1.4, map: dotTex(), transparent: true, depthWrite: false, blending: T.AdditiveBlending }); const P = own(new T.Points(g, m));
+    let t = 0; sc.anim.push((dt) => { t += dt; m.opacity = 0.6 + Math.sin(t * 4) * 0.35; P.rotation.y = 0; return P.parent === S; });
+  }
+  /** آثار أقدام الزوار أمام البوابة */
+  function footprints(n) {
+    const G = own(new T.Group()), m = new T.MeshBasicMaterial({ color: 0x5b4636, transparent: true, opacity: 0.55 }), geo = new T.CircleGeometry(0.28, 10);
+    for (let i = 0; i < Math.min(14, n) * 2; i++) { const f = new T.Mesh(geo, m); f.scale.set(1, 1.7, 1); f.rotation.x = -Math.PI / 2; f.position.set(((i % 2) - 0.5) * 0.9 + Math.sin(i * 0.7) * 0.6, 0.62, 13 - i * 0.75); G.add(f); }
+  }
+  /** زينة رمضان: فوانيس مضيئة وهلال */
+  function ramadan(N, P = 34) {
+    const G = own(new T.Group()), half = (N * P) / 2, lm = std({ color: 0xffd666, emissive: 0xffa21a, emissiveIntensity: sc.night ? 2.2 : 0.8 }), fr = std({ color: 0x7c2d12, metalness: 0.5 });
+    for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j += 2) { const x = (i - N / 2) * P, z = (j - N / 2) * P; if (Math.abs(x) > half || Math.abs(z) > half) continue; const L = new T.Group(); L.position.set(x, 7, z); const c = new T.Mesh(new T.CylinderGeometry(0.7, 0.9, 1.8, 6), lm); L.add(c); const tp = new T.Mesh(new T.ConeGeometry(0.9, 0.9, 6), fr); tp.position.y = 1.3; L.add(tp); const pl = new T.Mesh(new T.CylinderGeometry(0.08, 0.08, 7, 4), fr); pl.position.y = -3.5; L.add(pl); G.add(L); }
+    const moon = new T.Mesh(new T.TorusGeometry(10, 2.4, 10, 40, Math.PI * 1.25), new T.MeshBasicMaterial({ color: 0xfff1b0 })); moon.position.set(-half * 0.8, 70, -half * 1.1); moon.rotation.z = 0.9; G.add(moon);
+    let t = 0; sc.anim.push((dt) => { t += dt; G.children.forEach((L, i) => { if (L.children.length === 3) L.rotation.z = Math.sin(t * 1.2 + i) * 0.08; }); return G.parent === S; });
+  }
+  function clear() { live.splice(0).forEach(kill); sc.labels.filter((l) => l.cls === 'fx').forEach((l) => sc.dropLabel(l)); }
+  return { burst, rocket, candies, balloon, pigeon, roses, water, umbrella, fireworks, spotlight, rainbow, flag, sparkle, footprints, ramadan, clear };
+}
+
+/** يطفئ نوافذ القصر (ليلاً لمن لم يتدرّب اليوم) */
+export function windowsOff(G) { const M = mats(true), off = (MATS.off ||= new T.MeshStandardMaterial({ color: 0x1a2340, roughness: 0.6 })); G.traverse((o) => { if (o.isMesh && o.material === M.win) o.material = off; }); }
