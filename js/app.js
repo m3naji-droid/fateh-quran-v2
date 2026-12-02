@@ -1157,7 +1157,7 @@ function viewStudent(app) {
   async function loadLimits() {
     const L = (await store.getLimits().catch(() => null)) || {};
     setHmCap(L.hmCap || 200); setHmRates(L.hmRates); setBoosts(L.boosts); paintBoost();
-    const d = Math.round(+L.chDaily); CH_LIM.daily = Number.isFinite(d) && d >= 1 && d <= 10 ? d : CH_DAILY;
+    const pd = Math.round(+(L.chPer || {})[me.id]), d = Math.round(+L.chDaily); CH_LIM.daily = Number.isFinite(pd) && pd >= 1 && pd <= 20 ? pd : Number.isFinite(d) && d >= 1 && d <= 10 ? d : CH_DAILY; // حد خاص بالطالب إن حدده المعلم
   }
   /** همّة اليوم الحقيقية: ما حُفظ في قاعدة البيانات (من كل أجهزته) + ما ينتظر الإرسال من هذا الجهاز */
   let HMS = null;
@@ -1589,6 +1589,8 @@ function viewStudent(app) {
   let myKh = [];
   let openChId = deep && deep[1] === 'challenge' ? deep[2] : null;
   let myCh = [], chCfg = { off: false };
+  /** يستطيع التحدي من خارج صفه: الكل (إن اختاره المعلم)، أو من اختارهم المعلم، أو طلاب صفوف الضيوف */
+  const chOpen = (pn, classId) => chCfg.cross === 'all' || (chCfg.crossPns || []).includes(pn) || !!data.classes.find((c) => c.id === classId)?.guest;
   let openFbId = deep && deep[1] === 'fb' ? deep[2] : null;
   let myFb = [];
   let openMonthYm = deep && deep[1] === 'month' ? deep[2] : null;
@@ -1713,6 +1715,7 @@ function viewStudent(app) {
   let heroT = null, hM = [], offHero = null, offLive = null, hView = null, heroPend = null, offCheer = null;
   let iqraOn = false, offIqra = null, offHonor = null, playOn = false, offPlay = null, qasrOn = false, offQasr = null, qasrView = 'map';
   const FEAT = {};
+  const isGuest = () => !!data.classes?.find((c) => c.id === me.classId)?.guest; // 🧳 صف الضيوف: لا واجبات ولا لوحة شرف
   const stopCheer = () => { offCheer?.(); offCheer = null; };
   if (deep && deep[1] === 'hero') heroPend = deep[2];
   async function loadHeroes() {
@@ -2060,11 +2063,18 @@ function viewStudent(app) {
     if (chCfg.off) { closeModal(); return toast('أوقف المعلم التحديات مؤقتاً.'); }
     if ((await chSentToday()) >= CH_LIM.daily) { closeModal(); toast(`وصلت إلى ${ar(CH_LIM.daily)} تحديات اليوم. عُد غداً!`); if ($('#stBody', app) && tab === 'honor') draw(); return; }
     let mates = [];
-    try { mates = (await store.listDirectory(me.classId)).filter((x) => x.id !== me.id && x.hasAccount); } catch (e) { $('#modalBody').innerHTML = `<div class="notice">تعذر تحميل الزملاء: ${esc(e.code || e.message)}</div>`; return; }
+    try {
+      mates = (await store.listDirectory(me.classId)).filter((x) => x.id !== me.id && x.hasAccount).map((x) => ({ ...x, classId: me.classId }));
+      // 🌐 من خارج الصف: إن كان الطالب «مفتوحاً» (الكل، أو مختاراً من المعلم، أو ضيفاً) يتحدّى المفتوحين من الصفوف الأخرى
+      if (chOpen(me.id, me.classId)) for (const c of data.classes.filter((c) => c.id !== me.classId)) {
+        const L = await store.listDirectory(c.id).catch(() => []);
+        mates.push(...L.filter((x) => x.hasAccount && x.id !== me.id && chOpen(x.id, c.id)).map((x) => ({ ...x, classId: c.id })));
+      }
+    } catch (e) { $('#modalBody').innerHTML = `<div class="notice">تعذر تحميل الزملاء: ${esc(e.code || e.message)}</div>`; return; }
     const busy = new Set(myCh.filter((c) => chStatus(c) === 'open').map((c) => chView(c, me.id).other.pn));
     const init = pref.get('lastRange', { surah: 78, from: 1, to: 10 });
     $('#modalBody').innerHTML = `<form class="stack" id="chForm"><h2>⚔️ تحدٍّ جديد</h2>
-      <label class="field">زميلك<select id="chMate" required><option value="">اختر زميلاً من صفك</option>${mates.map((x) => `<option value="${esc(x.id)}" ${busy.has(x.id) ? 'disabled' : ''}>${esc(x.name)}${busy.has(x.id) ? ' (بينكما تحدٍّ جارٍ)' : ''}</option>`).join('')}</select></label>
+      <label class="field">زميلك<select id="chMate" required><option value="">${mates.some((x) => x.classId !== me.classId) ? 'اختر زميلاً من صفك أو من الصفوف الأخرى' : 'اختر زميلاً من صفك'}</option>${(() => { const opt = (x) => `<option value="${esc(x.id)}" ${busy.has(x.id) ? 'disabled' : ''}>${esc(x.name)}${busy.has(x.id) ? ' (بينكما تحدٍّ جارٍ)' : ''}</option>`; const own = mates.filter((x) => x.classId === me.classId), oth = data.classes.filter((c) => c.id !== me.classId && mates.some((x) => x.classId === c.id)); return !oth.length ? own.map(opt).join('') : `<optgroup label="صفي">${own.map(opt).join('')}</optgroup>${oth.map((c) => `<optgroup label="${c.guest ? '🧳 ' : '🌐 '}${esc(c.name)}">${mates.filter((x) => x.classId === c.id).map(opt).join('')}</optgroup>`).join('')}`; })()}</select></label>
       <div class="card">${rangePicker('cx', init)}</div>
       ${chModes().length > 1 ? `<div class="field">نوع التحدي<div class="seg ch-mode" role="radiogroup"><label><input type="radio" name="chM" value="hifz" ${pref.get('chMode', 'hifz') !== 'recite' ? 'checked' : ''}> 🙈 تسميع غيباً</label><label><input type="radio" name="chM" value="recite" ${pref.get('chMode', 'hifz') === 'recite' ? 'checked' : ''}> 📖 تلاوة نظراً</label></div></div>` : `<p class="small" style="margin:0">نوع التحدي: <b>${modeTxt(chModes()[0])}</b> (حدده المعلم)</p>`}
       <p class="small muted" style="margin:0">المقطع حتى ٢٠ آية. بلا تلميح، ومحاولة واحدة لكلٍّ منكما، وكلاكما بالنوع نفسه. يصل زميلك إشعار، وأمامكما ${ar(CH_HOURS)} ساعة.</p>
@@ -2084,10 +2094,10 @@ function viewStudent(app) {
       if ((await chSentToday()) >= CH_LIM.daily) { closeModal(); toast(`وصلت إلى ${ar(CH_LIM.daily)} تحديات اليوم. عُد غداً!`); if ($('#stBody', app) && tab === 'honor') draw(); return; }
       const cls = data.classes.find((c) => c.id === me.classId);
       const now = new Date();
-      const c = { mode, pns: [me.id, mate.id], a: { pn: me.id, name: me.name }, b: { pn: mate.id, name: mate.name }, classId: me.classId, className: cls?.name || '', surah: rng.surah, from: rng.from, to: rng.to, label: '', createdAt: now.toISOString(), expiresAt: new Date(now.getTime() + CH_HOURS * 3600e3).toISOString(), ra: null, rb: null, v: CH_V };
+      const c = { mode, pns: [me.id, mate.id], a: { pn: me.id, name: me.name }, b: { pn: mate.id, name: mate.name }, classId: me.classId, className: cls?.name || '', ...(mate.classId !== me.classId ? { cross: true, classIdB: mate.classId, classNameB: data.classes.find((x) => x.id === mate.classId)?.name || '' } : {}), surah: rng.surah, from: rng.from, to: rng.to, label: '', createdAt: now.toISOString(), expiresAt: new Date(now.getTime() + CH_HOURS * 3600e3).toISOString(), ra: null, rb: null, v: CH_V };
       c.label = chLabel(c);
       try {
-        const id = await store.createChallenge(c);
+        const id = await store.createChallenge(c, CH_LIM.daily);
         myCh.unshift({ ...c, id });
         notifyChallenge(id, 'new').catch(() => {});
         closeModal(); toast(`أُرسل التحدي إلى ${mate.name} ⚔️`);
@@ -2446,7 +2456,7 @@ function viewStudent(app) {
         <div class="row"><button class="btn bell-btn" id="stBell" type="button" aria-label="التنبيهات"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg><span class="bell-n"></span></button><button class="btn gear-btn${tab === 'settings' ? ' on' : ''}" id="stSet" type="button" aria-pressed="${tab === 'settings'}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg> الإعدادات</button><button class="btn" id="stOut" type="button">تسجيل الخروج</button></div>
       </div>
       <div class="kpis kpis-s">
-        <div class="kpi"><b>${ar(doneTasks.size)}/${ar(data.tasks.length)}</b><span>واجبات منجزة</span></div>
+        ${isGuest() ? `<div class="kpi"><b>⚔️ ${ar((myCh || []).length)}</b><span>تحدياتي</span></div>` : `<div class="kpi"><b>${ar(doneTasks.size)}/${ar(data.tasks.length)}</b><span>واجبات منجزة</span></div>`}
         <div class="kpi"><b>${avg == null ? '—' : ar(avg) + '٪'}</b><span>متوسط الدقة</span></div>
         <div class="kpi"><b>${ar(data.subs.length)}</b><span>مرات التسميع</span></div>
         <div class="kpi" id="kpiStreak" title="تُحسب الأيام التي سمّعت فيها واجباً أو تدرّبت دقيقة فأكثر"><b>🔥 ${ar(streak)}</b><span>أيام متتالية</span></div>
@@ -2455,10 +2465,10 @@ function viewStudent(app) {
       ${RW ? (() => { const nAch = Object.values(RW.ach || {}).filter(Boolean).length, nOwn = (RW.owned || []).length; return `<button type="button" class="rw-kpi${tab === 'rewards' ? ' on' : ''}" id="rwKpi">
         <span class="rw-kpi-ic" aria-hidden="true">🏅</span><span class="rw-kpi-tx"><b>خزانتي</b><small>${nAch ? `${ar(nAch)} ${nAch === 1 ? 'وسام' : 'أوسمة'}` : 'لا أوسمة بعد'} · ${nOwn ? `${ar(nOwn)} من المتجر` : 'المتجر بانتظارك 🛍️'}</small></span>
         <span class="rw-kpi-c">🪙 ${ar(myCoins())}</span><span class="rw-kpi-go" aria-hidden="true">←</span></button>`; })() : ''}
-      ${tab === 'tasks' ? '<div id="cdMonth"></div><div id="onStu" class="on-stu" hidden></div><div id="voiceStu"></div>' : ''}
+      ${tab === 'tasks' ? (isGuest() ? '' : '<div id="cdMonth"></div>') + '<div id="onStu" class="on-stu" hidden></div><div id="voiceStu"></div>' : ''}
       <div id="boostBar"></div><div id="regBar"></div><div id="heroBar"></div><div id="seasonBar"></div><div id="annBar"></div><div id="chBar"></div><div id="khBar"></div><div id="aodStu"></div>${tab === 'tasks' ? '<div class="sp-wrap"><div id="prTileW"></div><div id="spTileW"></div></div>' : ''}
       <div class="tabs" role="tablist">
-        ${[['tasks', 'واجباتي'], ['practice', 'تدريب حر'], ['mushaf', 'مصحفي'], ['honor', 'لوحة الشرف'], ...(heroT ? [['heroes', '🏆 الأبطال']] : []), ...(iqraOn ? [['iqra', '📖 اقرأ وارتقِ']] : []), ...(playOn ? [['play', '🎮 العب وتعلّم']] : []), ...(qasrOn ? [['qasr', '🏰 أرض المقرأة']] : []), ['rewards', `🏅 خزانتي${RW ? ` · 🪙 ${ar(myCoins())}` : ''}`], ['history', 'سجل التسميع'], ['notebook', 'دفتر الأخطاء']].map(([k, l]) => `<button type="button" data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}
+        ${[['tasks', isGuest() ? '🏠 الرئيسية' : 'واجباتي'], ['practice', 'تدريب حر'], ['mushaf', 'مصحفي'], ['honor', isGuest() ? '⚔️ التحديات والقوائم' : 'لوحة الشرف'], ...(heroT ? [['heroes', '🏆 الأبطال']] : []), ...(iqraOn ? [['iqra', '📖 اقرأ وارتقِ']] : []), ...(playOn ? [['play', '🎮 العب وتعلّم']] : []), ...(qasrOn ? [['qasr', '🏰 أرض المقرأة']] : []), ['rewards', `🏅 خزانتي${RW ? ` · 🪙 ${ar(myCoins())}` : ''}`], ['history', 'سجل التسميع'], ['notebook', 'دفتر الأخطاء']].map(([k, l]) => `<button type="button" data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}
       </div>
       <div id="stBody" style="margin-top:16px"></div>
       <div class="fb-cta" id="fbCta"><span class="fb-ico" aria-hidden="true">💬</span><div><b>رأيك يهمنا</b><span>ملاحظتك مهمة لتطوير الموقع: تعليق، شكوى، اقتراح، أو ملاحظة.</span></div><button class="btn gold" type="button" id="stFb">أرسل ملاحظتك<span class="fb-n"></span></button></div>`;
@@ -2485,7 +2495,7 @@ function viewStudent(app) {
     $('#stSet', app).onclick = () => { tab = tab === 'settings' ? 'tasks' : 'settings'; draw(); if (tab === 'settings') $('#stBody', app)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
     $$('[data-tab]', app).forEach((b) => (b.onclick = () => { tab = b.dataset.tab; draw(); }));
     const body = $('#stBody', app);
-    if (tab === 'tasks') drawTasks(body, doneTasks);
+    if (tab === 'tasks') { if (isGuest()) body.innerHTML = `<div class="card stack guest-card"><h3 style="margin:0">🧳 أهلاً بك ضيفاً في مقرأة الفاتح</h3><p style="margin:0">شارك في <b>تحديات الزملاء</b> (من صفك ومن الصفوف الأخرى)، و<b>التدريب الحر</b>، و<b>العب وتعلّم</b>، وقوائم الهمة والتحديات، والبطولات. ولا واجبات عليك ولا لوحة شرف.</p><div class="row" style="flex-wrap:wrap;gap:6px"><button class="btn primary" type="button" data-gt="honor">⚔️ تحدَّ زميلاً</button><button class="btn" type="button" data-gt="practice">🎙️ تدريب حر</button></div></div>`, $$('[data-gt]', body).forEach((b) => (b.onclick = () => { tab = b.dataset.gt; draw(); })); else drawTasks(body, doneTasks); }
     if (tab === 'history') drawHistory(body);
     if (tab === 'notebook') drawNotebook(body);
     if (tab === 'practice') drawPractice(body);
@@ -2728,7 +2738,8 @@ function viewStudent(app) {
       $('#hbLive', body).innerHTML = `<div class="hb-live"><span class="on-dot"></span><div><b>نقاطك الآن: ${fmt10(Math.round(pts * 10) / 10)}</b>${(() => { const q = boardWithMine(board, myRank, pend).myRank?.month; return `${q?.cls ? ` · ترتيبك في صفك ${ar(q.cls)}` : ''}${q?.stage ? ` · وعلى المرحلة ${ar(q.stage)}` : ''}`; })()}
         <small class="muted">${pend > 0 ? `منها <b dir="ltr">+${arDec(pend)}</b> من تدريبك ولعبك الأخير، وقد أُضيفت إلى ترتيبك في اللوحة.` : `اللوحة محدّثة${at ? ` · آخر تحديث ${esc(timeAgo(board.at))}` : ''}، وتتحدّث هنا تلقائياً.`}</small></div></div>`;
       const L = boardWithMine(board, myRank, pend);
-      mountBoard($('#hbB', body), L.board, { me: me.id, myClass: me.classId, myRank: L.myRank, classes: data.classes });
+      if (isGuest()) { $('#hbLive', body).innerHTML = ''; $('#hbB', body).innerHTML = '<p class="small muted" style="margin:4px 0 10px">🧳 أنت ضيف: تشارك في التحديات وقوائم الهمة والتحديات، ولوحة الشرف لطلاب الصفوف فقط.</p>'; }
+      else mountBoard($('#hbB', body), L.board, { me: me.id, myClass: me.classId, myRank: L.myRank, classes: data.classes });
       const LL = listsWithMine(board?.lists, myRank?.lists, myHim);
       mountLists($('#lsB', body), LL.lists, { me: me.id, myClass: me.classId, myRank: LL.lr, classes: data.classes });
       if (first) {
@@ -3108,6 +3119,10 @@ function viewTeacher(app) {
   }
   const loadLate = () => store.listAllLate().then((L) => { lateReqs = L; if (tab === 'tasks') drawBody(); else if (tab === 'subs') paintRedo(); else drawHead?.(); }).catch((e) => console.warn('late', e));
   let D = { classes: [], students: [], tasks: [], subs: [] };
+  /* 🧳 الضيوف: صف عليه guest، لا يدخل لوحة الشرف ولا نتائجها، لكن تُحسب نقاطه (للعملات وقوائم الهمة والتحديات) */
+  const isGuestCls = (id) => !!D.classes.find((c) => c.id === id)?.guest;
+  const bStudents = () => D.students.filter((x) => !isGuestCls(x.classId));
+  const bClasses = () => D.classes.filter((c) => !c.guest);
   let errCat = defaultCatalog();
   store.getErrorCatalog().then((c) => { errCat = mergeCatalog(c); }).catch(() => {});
   let errSaveT = null;
@@ -4886,9 +4901,9 @@ function viewTeacher(app) {
     body.innerHTML = `<div class="grid2" style="align-items:start">
       <div class="stack">
         <div class="card stack" style="gap:10px"><h3>الصفوف</h3>
-          ${D.classes.map((c) => `<div class="row" style="justify-content:space-between"><span>${esc(c.name)} <span class="muted small">(${((n) => (n ? nWord(n, 'طالب واحد', 'طالبان', 'طلاب', 'طالباً') : 'لا طلاب'))(D.students.filter((s) => s.classId === c.id).length)})</span></span><span class="row" style="gap:4px"><button class="btn sm" data-ren="${esc(c.id)}" type="button">تعديل</button><button class="btn sm danger" data-delc="${esc(c.id)}" type="button">حذف</button></span></div>`).join('') || '<span class="muted">لا توجد صفوف.</span>'}
+          ${D.classes.map((c) => `<div class="row" style="justify-content:space-between"><span>${c.guest ? '🧳 ' : ''}${esc(c.name)}${c.guest ? ' <span class="pill">ضيوف</span>' : ''} <span class="muted small">(${((n) => (n ? nWord(n, 'طالب واحد', 'طالبان', 'طلاب', 'طالباً') : 'لا طلاب'))(D.students.filter((s) => s.classId === c.id).length)})</span></span><span class="row" style="gap:4px"><button class="btn sm" data-ren="${esc(c.id)}" type="button">تعديل</button><button class="btn sm danger" data-delc="${esc(c.id)}" type="button">حذف</button></span></div>`).join('') || '<span class="muted">لا توجد صفوف.</span>'}
           ${G2.some((g) => !D.classes.find((c) => c.id === g.id)) ? `<button class="btn gold" id="clSeed" type="button">إنشاء صفوف الثاني الإعدادي (١–٥)</button>` : ''}
-          <form id="clForm" class="row"><input type="text" id="clName" placeholder="اسم صف جديد" required style="flex:1"><button class="btn primary" type="submit">إضافة</button></form>
+          <form id="clForm" class="row" style="flex-wrap:wrap"><input type="text" id="clName" placeholder="اسم صف جديد" required style="flex:1"><button class="btn primary" type="submit">إضافة</button><label class="row small" style="gap:6px;flex-basis:100%"><input type="checkbox" id="clGuest"> 🧳 صف ضيوف (من خارج صفوفك: يشاركون في كل شيء ما عدا الواجبات ولوحة الشرف)</label></form>
         </div>
         <div class="card stack" style="gap:10px"><h3>إضافة طلاب</h3>
           <label class="field">الصف<select id="stClass">${D.classes.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></label>
@@ -4916,11 +4931,11 @@ function viewTeacher(app) {
       toast('أُنشئت صفوف الثاني الإعدادي.');
       await reload();
     };
-    $('#clForm', body).onsubmit = async (e) => { e.preventDefault(); await store.saveClass({ name: $('#clName', body).value.trim() }); toast('أُضيف الصف.'); await reload(); };
+    $('#clForm', body).onsubmit = async (e) => { e.preventDefault(); const g = $('#clGuest', body).checked; await store.saveClass({ name: $('#clName', body).value.trim(), ...(g ? { guest: true } : {}) }); toast(g ? 'أُضيف صف الضيوف.' : 'أُضيف الصف.'); await reload(); };
     $$('[data-ren]', body).forEach((b) => (b.onclick = () => {
       const c = D.classes.find((x) => x.id === b.dataset.ren);
-      openModal(`<form id="rnF" class="stack"><h3>تعديل اسم الصف</h3><input type="text" id="rnN" value="${esc(c.name)}" required><button class="btn primary" type="submit">حفظ</button></form>`, (m) => {
-        $('#rnF', m).onsubmit = async (e) => { e.preventDefault(); await store.saveClass({ id: c.id, name: $('#rnN', m).value.trim(), createdAt: c.createdAt }); closeModal(); await reload(); };
+      openModal(`<form id="rnF" class="stack"><h3>تعديل الصف</h3><input type="text" id="rnN" value="${esc(c.name)}" required><label class="row small" style="gap:6px"><input type="checkbox" id="rnG" ${c.guest ? 'checked' : ''}> 🧳 صف ضيوف (لا واجبات ولا لوحة شرف، ويتحدّون من خارج صفهم)</label><button class="btn primary" type="submit">حفظ</button></form>`, (m) => {
+        $('#rnF', m).onsubmit = async (e) => { e.preventDefault(); await store.saveClass({ id: c.id, name: $('#rnN', m).value.trim(), createdAt: c.createdAt, guest: $('#rnG', m).checked }); closeModal(); await reload(); };
       });
     }));
     $$('[data-delc]', body).forEach((b) => (b.onclick = async () => {
@@ -5225,7 +5240,9 @@ function viewTeacher(app) {
     // لا ننشر قبل أن تكتمل مصادر النقاط (حتى لا تنزل اللوحة لحظةً ثم تعود)
     if ((D.grants === undefined || D.khatmas === undefined || D.seasons === undefined || D.play === undefined || !D.limOk) && (publishBoard.wait = (publishBoard.wait || 0) + 1) < 20) { schedulePublish(800); return; }
     const all = boardSubs();
-    const { board, ranks } = computeBoard(all, D.students, D.classes, new Date(), roundPer());
+    const { board, ranks } = computeBoard(all, bStudents(), bClasses(), new Date(), roundPer());
+    // الضيوف: نقاطهم تُحسب بينهم فقط (للعملات)، ولا مراكز لهم في لوحة الشرف
+    { const G = D.students.filter((x) => isGuestCls(x.classId)); if (G.length) { const gr = computeBoard(all, G, D.classes.filter((c) => c.guest), new Date(), roundPer()).ranks; for (const pn of Object.keys(gr)) { for (const k of ['all', 'month']) if (gr[pn][k]) Object.assign(gr[pn][k], { stage: null, cls: null, toClassTop: 0, toStageTop: 0 }); ranks[pn] = { ...gr[pn], guest: 1 }; } } }
     // ما دخل اللوحة من نقاط التدريب لكل طالب (بالتقريب نفسه)، ليعرف جواله بدقة ما كسبه بعد هذا النشر
     { const hbm = {}; (D.himma || []).forEach((h) => { if (h.hp > 0) hbm[h.pn] = (hbm[h.pn] || 0) + hmHonor(h.hp, h.d); });
       Object.keys(ranks).forEach((pn) => { ranks[pn].hb = Math.round((hbm[pn] || 0) * 10) / 10; }); }
@@ -5234,7 +5251,7 @@ function viewTeacher(app) {
     // الموسم الجاري: ترتيب كل طالب، وأوائل المرحلة وكل صف للطلاب
     const ss = activeSeason(D.seasons || []);
     if (ss) {
-      const [f, to] = seasonRange(ss), res = computeRange(all, D.students, D.classes, f, to);
+      const [f, to] = seasonRange(ss), res = computeRange(all, bStudents(), bClasses(), f, to);
       Object.entries(res.ranks).forEach(([pn, r]) => { if (ranks[pn]) ranks[pn].season = { id: ss.id, ...r }; });
       const cn = (id) => D.classes.find((c) => c.id === id)?.name || '';
       const live = { stage: res.stage.map((x) => ({ ...x })), byClass: res.byClass };
@@ -5279,7 +5296,7 @@ function viewTeacher(app) {
     XLSX.writeFile(wb, `${kind === 'ch' ? 'المتحدي-الأكبر' : 'الهمة-العالية'}-${per || 'الكل'}.xlsx`);
   }
   function drawHonorT(body) {
-    const { board } = computeBoard(boardSubs(), D.students, D.classes, new Date(), roundPer());
+    const { board } = computeBoard(boardSubs(), bStudents(), bClasses(), new Date(), roundPer());
     const months = [...new Set(D.subs.map((x) => (x.createdAt || '').slice(0, 7)).filter(Boolean))].sort().reverse();
     const cur = new Date().toISOString().slice(0, 7);
     // الأقسام بترتيب ثابت: شيخ المرحلة، التحدي الأكبر، تحدي الزملاء، صوت الأسبوع، المتجر، ثم البقية، والشهادات أخيراً
@@ -5315,7 +5332,7 @@ function viewTeacher(app) {
     { const pc = $('#przCard', body); if (pc) import('./prizes.js').then((m) => m.mountPrizes(pc, {
       periods: months.map((m2) => ({ v: m2, t: monthLabel(m2) + (m2 === new Date().toISOString().slice(0, 7) ? ' (الشهر الحالي)' : '') })),
       compute: async (ym) => {
-        const res = computeMonth(boardSubs(), D.students, D.classes, ym), EXT = certExtrasAll(ym);
+        const res = computeMonth(boardSubs(), bStudents(), bClasses(), ym), EXT = certExtrasAll(ym);
         return { label: res.label, rows: D.students.map((st) => ({ pn: st.id, name: st.name, cls: className(st.classId), hs: res.ranks[st.id]?.stage || null, hc: res.ranks[st.id]?.cls || null, hm: EXT[st.id]?.hmR || null, ch: EXT[st.id]?.chR || null })) };
       },
       loadCfg: () => store.getPrizeCfg(), saveCfg: (c) => store.setPrizeCfg(c), toast,
@@ -5371,7 +5388,7 @@ function viewTeacher(app) {
     });
   }
   function seasonReview(x) {
-    const [f, to] = seasonRange(x), res = computeRange(boardSubs(), D.students, D.classes, f, to);
+    const [f, to] = seasonRange(x), res = computeRange(boardSubs(), bStudents(), bClasses(), f, to);
     const ended = seasonStatus(x) === 'ended', done = !!x.announcedAt;
     const certs = D.students.map((st) => { const w = monthTitle(res.ranks[st.id]); return w && { ym: 'season-' + x.id, name: st.name, title: w.title, line: w.line, rank: w.rank, month: x.name, season: x.name, period: `في ${x.name}`, color: x.color, points: res.ranks[st.id].points, className: className(st.classId), teacher: s.name || '', date: ar(new Date().toLocaleDateString('ar', { day: 'numeric', month: 'long', year: 'numeric' })) }; }).filter(Boolean);
     const row = (y, i) => `<li><span class="mr-n">${ar(i + 1)}</span><span>${esc(y.name)}</span><b class="num">${fmt10(y.points)}</b></li>`;
@@ -5796,7 +5813,7 @@ function viewTeacher(app) {
 
   /* --- وضع عرض الفصل --- */
   function startClassroom(scope) {
-    const { board } = computeBoard(boardSubs(), D.students, D.classes, new Date(), roundPer());
+    const { board } = computeBoard(boardSubs(), bStudents(), bClasses(), new Date(), roundPer());
     const m = board.month, isStage = scope === 'stage';
     const cls = D.classes.find((c) => c.id === scope);
     const inScope = (pn) => { const s = D.students.find((x) => x.id === pn); return s && (isStage || s.classId === scope); };
@@ -6287,6 +6304,18 @@ function viewTeacher(app) {
       } catch (e) { b.disabled = false; toast('تعذر: ' + (e.code || e.message)); }
     }));
   }
+  /** اختيار طلاب (مجمّعين حسب الصف، مع بحث) */
+  function pickStudents(cur, done, title = 'اختر الطلاب') {
+    const sel = new Set(cur || []);
+    openModal(`<div class="stack"><h3 style="margin:0">🎯 ${esc(title)}</h3><input type="search" id="pkQ" placeholder="ابحث بالاسم"><div class="pk-list" id="pkL"></div><div class="row"><button class="btn primary" type="button" id="pkOk">تم</button><button class="btn" type="button" data-close>إلغاء</button></div></div>`, (m) => {
+      const L = $('#pkL', m), q = $('#pkQ', m);
+      const paint = () => { const s0 = q.value.trim(); L.innerHTML = D.classes.map((c) => { const st = D.students.filter((x) => x.classId === c.id && (!s0 || x.name.includes(s0))); if (!st.length) return ''; const all = st.every((x) => sel.has(x.id)); return `<details ${s0 || st.some((x) => sel.has(x.id)) ? 'open' : ''}><summary><label><input type="checkbox" data-cls="${esc(c.id)}" ${all ? 'checked' : ''}> ${c.guest ? '🧳 ' : ''}${esc(c.name)}</label> <small class="muted">${ar(st.filter((x) => sel.has(x.id)).length)}/${ar(st.length)}</small></summary>${st.map((x) => `<label class="pk-it"><input type="checkbox" data-pn="${esc(x.id)}" ${sel.has(x.id) ? 'checked' : ''}> ${esc(x.name)}</label>`).join('')}</details>`; }).join('');
+        $$('[data-pn]', L).forEach((i) => (i.onchange = () => { i.checked ? sel.add(i.dataset.pn) : sel.delete(i.dataset.pn); }));
+        $$('[data-cls]', L).forEach((i) => (i.onchange = () => { D.students.filter((x) => x.classId === i.dataset.cls).forEach((x) => (i.checked ? sel.add(x.id) : sel.delete(x.id))); paint(); })); };
+      q.oninput = paint; paint();
+      $('#pkOk', m).onclick = () => { closeModal(); done([...sel]); };
+    });
+  }
   async function drawChAdmin(host) {
     const L = D.challenges || [];
     const ym = new Date().toISOString().slice(0, 7);
@@ -6336,6 +6365,16 @@ function viewTeacher(app) {
           <p class="small muted" style="margin:0">التغيير يسري على همّة الأيام من تاريخ البدء فقط، ونقاط الأيام السابقة تبقى كما هي. وإذا حددت «حتى» تعود القيمة بعده تلقائياً إلى ما كانت عليه.</p>
           ${rates.length ? `<ul class="hmr-list small">${rates.map((x, i) => `<li><span>من ${esc(fmtDay(x.from))}: ١ همّة = <b>${fx2(x.r)}</b> شرف (×${xOf(x.r)})${x.from <= today && (rates[i + 1]?.from || '9999') > today ? ' <span class="pill ok">الآن</span>' : x.from > today ? ' <span class="pill mute">قادم</span>' : ''}</span><button type="button" class="btn sm ghost danger" data-hmrdel="${i}" aria-label="حذف">✕</button></li>`).join('')}</ul>` : ''}
         </div></div>
+      <div class="lim-box"><b class="small">🌐 التحدي من خارج الصف والضيوف</b>
+        <label class="row small" style="gap:6px;flex-wrap:wrap">من يتحدّى من خارج صفه<select id="chCross"><option value="class" ${cfg.cross !== 'all' ? 'selected' : ''}>داخل الصف فقط، مع طلاب أختارهم</option><option value="all" ${cfg.cross === 'all' ? 'selected' : ''}>الكل مع الكل (أي صف)</option></select></label>
+        ${cfg.cross !== 'all' ? `<div class="row small" style="gap:8px;flex-wrap:wrap;align-items:center">👥 مسموح لهم من خارج صفهم: <b>${ar((cfg.crossPns || []).length)}</b> <button type="button" class="btn sm" id="chCrossPick">🎯 اختر الطلاب</button></div>
+        ${(cfg.crossPns || []).length ? `<div class="ch-x-names small">${(cfg.crossPns || []).map((pn) => D.students.find((x) => x.id === pn)).filter(Boolean).map((x) => `<span>${esc(x.name)} <small class="muted">${esc(className(x.classId))}</small></span>`).join('')}</div>` : ''}` : ''}
+        <p class="small muted" style="margin:0">الطالب «المفتوح» يتحدّى ويُتحدّى من أي صف، بشرط أن يكون الطرف الآخر مفتوحاً أيضاً. وطلاب صفوف الضيوف (🧳) مفتوحون دائماً${D.classes.some((c) => c.guest) ? `: ${D.classes.filter((c) => c.guest).map((c) => esc(c.name)).join('، ')}` : '. أنشئ صف ضيوف من «الصفوف والطلاب»'}.</p>
+      </div>
+      <div class="lim-box"><b class="small">🎯 حد تحديات خاص لطلاب محددين</b>
+        ${Object.keys(lim.chPer || {}).length ? `<div class="ch-per">${Object.entries(lim.chPer).map(([pn, n]) => { const st = D.students.find((x) => x.id === pn); return st ? `<div class="row small" style="gap:8px;align-items:center"><span style="flex:1">${esc(st.name)} <small class="muted">${esc(className(st.classId))}</small></span><select data-chper="${esc(pn)}">${[1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20].map((k) => `<option value="${k}" ${k === +n ? 'selected' : ''}>${ar(k)} في اليوم</option>`).join('')}</select><button type="button" class="btn sm danger" data-chperx="${esc(pn)}">✕</button></div>` : ''; }).join('')}</div>` : '<p class="small muted" style="margin:0">لا حدود خاصة. كل الطلاب على الحد العام.</p>'}
+        <div class="row small" style="gap:6px;flex-wrap:wrap;align-items:center"><select id="chPerSt" style="flex:1;min-width:160px"><option value="">+ اختر طالباً</option>${D.classes.map((c) => `<optgroup label="${esc(c.name)}">${D.students.filter((x) => x.classId === c.id && !(lim.chPer || {})[x.id]).map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select><select id="chPerN">${[1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20].map((k) => `<option value="${k}" ${k === 5 ? 'selected' : ''}>${ar(k)} في اليوم</option>`).join('')}</select><button type="button" class="btn sm primary" id="chPerAdd">إضافة</button></div>
+      </div>
       <p class="small muted" style="margin:0">هذا الشهر: ${month.length ? nWord(month.length, 'تحدٍّ واحد', 'تحديان', 'تحديات', 'تحدياً') : 'لا تحديات بعد'}، وجارٍ الآن ${ar(open.length)}، ومنذ البداية ${ar(L.length)}. حد كل طالب ${ar(CH_LIM.daily)} تحديات يومياً.</p>
       <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" type="button" id="chLog">📋 سجل التحديات كاملاً</button><button class="btn sm" type="button" id="chPtsBtn">⚙️ نقاط التحدي: فوز ${ar(CH_PTS.win)} · مشاركة ${ar(CH_PTS.lose)} · تعادل ${ar(CH_PTS.tie)} · إلغاء −${ar(CH_PTS.cancel)}</button></div>
       ${month.length ? `<details><summary class="small">آخر تحديات هذا الشهر</summary><ul class="ch-list">${month.slice().sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')).slice(0, 15).map((c) => `<li><div><b>${esc(c.a.name)} ⚔️ ${esc(c.b.name)}</b><span class="small muted">${esc(c.className || '')} · ${esc(c.label || '')}</span><span class="small ch-when">${chWhenTxt(c)}</span></div><span class="small">${esc(chResult(c))}${c.ra || c.rb ? ` · ${c.ra ? ar(c.ra.p) + '٪' : '—'} / ${c.rb ? ar(c.rb.p) + '٪' : '—'}` : ''}</span></li>`).join('')}</ul></details>` : ''}`;
@@ -6344,6 +6383,14 @@ function viewTeacher(app) {
     };
     const saveLim = async (patch, msg) => { try { lim = { ...lim, ...patch }; await store.setLimits(lim); if (patch.hmCap) { setHmCap(patch.hmCap); schedulePublish(300); } toast(msg); } catch (x) { toast('تعذر الحفظ: ' + (x.code || x.message)); } };
     $('#limCh', host).onchange = (e) => saveLim({ chDaily: +e.target.value }, `صار حد التحديات ${ar(+e.target.value)} في اليوم لكل طالب.`);
+    // 🌐 خارج الصف، والحدود الخاصة
+    const saveCfg2 = async (patch, msg) => { try { cfg = { ...cfg, ...patch }; await store.setChallengeCfg(cfg); toast(msg); drawChAdmin(host); } catch (x) { toast('تعذر الحفظ: ' + (x.code || x.message)); } };
+    $('#chCross', host).onchange = (e) => saveCfg2({ cross: e.target.value }, e.target.value === 'all' ? 'صار كل الطلاب يتحدّون من أي صف.' : 'التحديات داخل الصف، مع من تختارهم والضيوف.');
+    const cxp = $('#chCrossPick', host); if (cxp) cxp.onclick = () => pickStudents(cfg.crossPns || [], (L) => saveCfg2({ crossPns: L }, `صار ${nWord(L.length, 'طالب واحد', 'طالبان', 'طلاب', 'طالباً')} يتحدّون من خارج صفهم.`), 'من يتحدّى من خارج صفه؟');
+    const setPer = async (pn, n) => { const chPer = { ...(lim.chPer || {}) }; if (n) chPer[pn] = n; else delete chPer[pn]; await saveLim({ chPer }, n ? `صار حد ${D.students.find((x) => x.id === pn)?.name || ''} ${ar(n)} تحديات في اليوم.` : 'أُزيل الحد الخاص، وعاد إلى الحد العام.'); drawChAdmin(host); };
+    $$('[data-chper]', host).forEach((x) => (x.onchange = () => setPer(x.dataset.chper, +x.value)));
+    $$('[data-chperx]', host).forEach((x) => (x.onclick = () => setPer(x.dataset.chperx, 0)));
+    $('#chPerAdd', host).onclick = () => { const pn = $('#chPerSt', host).value; if (!pn) return toast('اختر طالباً.'); setPer(pn, +$('#chPerN', host).value); };
     $('#limHm', host).onchange = (e) => saveLim({ hmCap: +e.target.value }, `صار سقف همّة التدريب ${ar(+e.target.value)} في اليوم (= ${fx2(+e.target.value * rNow)} نقطة شرف).`);
     const bsRead = () => ({ id: 'b' + Date.now().toString(36), x: +$('#bsX', host).value, from: $('#bsFrom', host).value, to: $('#bsTo', host).value, hm: $('#bsHm', host).checked, ch: $('#bsCh', host).checked, t: $('#bsT', host).value.trim(), d: $('#bsD', host).value.trim() });
     const bsCheck = (b) => !b.from || !b.to ? 'اختر يوم البدء ويوم النهاية.' : b.to < b.from ? 'يوم النهاية قبل يوم البدء.' : !b.hm && !b.ch ? 'اختر التدريب الحر أو التحديات (أو كليهما).' : '';
@@ -6503,7 +6550,7 @@ function viewTeacher(app) {
     return CORD.v;
   }
   /** صفوف المراكز لكل طالب في الفترة */
-  const placeRows = (res, EXT) => D.students.map((st) => ({ pn: st.id, name: st.name, cls: className(st.classId), hs: res.ranks?.[st.id]?.stage || null, hc: res.ranks?.[st.id]?.cls || null, hm: EXT[st.id]?.hmR || null, ch: EXT[st.id]?.chR || null }));
+  const placeRows = (res, EXT) => bStudents().map((st) => ({ pn: st.id, name: st.name, cls: className(st.classId), hs: res.ranks?.[st.id]?.stage || null, hc: res.ranks?.[st.id]?.cls || null, hm: EXT[st.id]?.hmR || null, ch: EXT[st.id]?.chR || null }));
   /** ترتيب الشهادات حسب إعداد المعلم: undefined إن كان مطفأً (الطريقة المعتادة)، وإلا { pn: { rank, places } } */
   function certOrderMap(res, EXT, cfg = CORD.v) {
     if (!cfg?.on) return undefined;
@@ -6534,14 +6581,14 @@ function viewTeacher(app) {
     return { ...base, title: sp[0].title, line: sp[0].line, rank: sp[0].rank, wins: sp, tier: 'green', special: sp.length > 1 ? 'both' : sp[0].key };
   }
   async function openMonthReview(ym, per = null, onDone = null) {
-    const res = computeMonth(boardSubs(), D.students, D.classes, ym, per);
+    const res = computeMonth(boardSubs(), bStudents(), bClasses(), ym, per);
     const inP = (x) => (per ? Date.parse(x.createdAt) >= Date.parse(per.from) && Date.parse(x.createdAt) < Date.parse(per.to) : (x.createdAt || '').slice(0, 7) === ym);
     const ungraded = D.subs.filter((x) => inP(x) && x.taskId && !x.teacher).length;
     let done = null; try { done = await store.getMonthResult(ym); } catch {}
     const isCur = !per && ym === new Date().toISOString().slice(0, 7);
     await loadCertCfg(); await loadCertOrd(true);
     const EXT = certExtrasAll(ym, per), OI = certOrderMap(res, EXT);
-    const winners = byCertRank(D.students.map((st) => certFor(res, st, res.ranks[st.id], EXT[st.id], OI)).filter(Boolean));
+    const winners = byCertRank(bStudents().map((st) => certFor(res, st, res.ranks[st.id], EXT[st.id], OI)).filter(Boolean));
     const row = (x, i) => `<li><span class="mr-n">${ar(i + 1)}</span><span>${esc(x.name)}</span><b class="num">${fmt10(x.points)}</b></li>`;
     openModal(`<div class="stack month-review">
       <h2>${per ? `🏁 نتائج ${esc(per.label)}` : `📅 نتائج شهر ${esc(monthLabel(ym))}`}</h2>
@@ -6608,8 +6655,8 @@ function viewTeacher(app) {
       await loadCertCfg();
       const C = normOrd({ ...cfg, on: true });
       if (C.by.includes('pz') && !CORD.mod) { try { CORD.mod = await import('./prizes.js'); CORD.pz = CORD.mod.normCfg(await store.getPrizeCfg()); } catch {} }
-      const res = computeMonth(boardSubs(), D.students, D.classes, per), EXT = certExtrasAll(per), OI = certOrderMap(res, EXT, C);
-      const L = D.students.map((st) => certFor(res, st, res.ranks[st.id], EXT[st.id], OI)).filter(Boolean).sort((a, b) => a.rank - b.rank);
+      const res = computeMonth(boardSubs(), bStudents(), bClasses(), per), EXT = certExtrasAll(per), OI = certOrderMap(res, EXT, C);
+      const L = bStudents().map((st) => certFor(res, st, res.ranks[st.id], EXT[st.id], OI)).filter(Boolean).sort((a, b) => a.rank - b.rank);
       const tier = (r) => (r === 1 ? ['g', 'ذهبية'] : r === 2 ? ['s', 'فضية'] : r === 3 ? ['b', 'برونزية'] : ['gr', 'خضراء']);
       box.innerHTML = L.length ? `<div class="co-prev"><table><thead><tr><th>#</th><th>الطالب</th><th>المراكز</th><th>الشهادة</th></tr></thead><tbody>${L.map((c) => { const o = OI[c.pn], [tc, tt] = tier(c.rank); return `<tr><td class="num">${ar(c.rank)}</td><td><b>${esc(c.name)}</b><br><small class="muted">${esc(c.className || '')}</small></td><td>${o.places.map((p) => `<span class="co-b">${esc(placeShort(p.k, p.r, ar))}</span>`).join('')}</td><td><span class="co-t ${tc}">${tt}</span></td></tr>`; }).join('')}</tbody></table></div>
         <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><span class="small muted">المجموع: ${nWord(L.length, 'شهادة واحدة', 'شهادتان', 'شهادات', 'شهادة')} (${ar(Math.min(3, L.length))} ملوّنة + ${ar(Math.max(0, L.length - 3))} خضراء)${cfg.on && JSON.stringify(normOrd(cfg)) !== JSON.stringify(CORD.v) ? ' · <b>لم يُحفظ بعد</b>' : ''}</span><button type="button" class="btn gold sm" id="coPdf">📄 الشهادات بهذا الترتيب (PDF)</button></div>`
@@ -6633,7 +6680,7 @@ function viewTeacher(app) {
     if (!opts.silent && !(await confirmBox(`إعلان نتائج ${ofL} لكل الطلاب (${ar(D.students.length)})؟ يصل لكل طالب إشعار بنتيجته.`, 'أعلن النتائج'))) return false;
     await loadCertCfg(); await loadCertOrd(true);
     const EXT = certExtrasAll(ym, opts.from ? { from: opts.from, to: opts.to } : null), CERTS = {}, OI = certOrderMap(res, EXT);
-    const { ok, fail } = await runBulk('إعلان نتائج الشهر', D.students, async (st) => {
+    const { ok, fail } = await runBulk('إعلان نتائج الشهر', bStudents(), async (st) => {
       const r = res.ranks[st.id] || { points: 0 };
       const streak = await bestStreak(st, ym);
       const cert = certFor({ ym, label: opts.label || null }, st, r, { ...(EXT[st.id] || {}), streak }, OI);
@@ -6716,7 +6763,7 @@ function viewTeacher(app) {
       if (await store.getMonthResult(key).catch(() => null)) { await closeRound(c, key); return; } // أعلنها جهاز آخر
       if (!c.auto) { paintRoundBar(); return; }
       const per = { from: c.start, to: c.end, label: roundLabel(c) };
-      const res = computeMonth(boardSubs(), D.students, D.classes, key, per);
+      const res = computeMonth(boardSubs(), bStudents(), bClasses(), key, per);
       const ok = await announceMonth(res, key, { label: per.label, silent: true, from: c.start, to: c.end });
       if (ok) { await closeRound(c, key); toast('🏆 انتهى العداد، فحُسبت النقاط وأُعلن الفائزون تلقائياً.'); }
     } catch (e) { console.warn('round', e); } finally { roundBusy = false; }
@@ -6738,11 +6785,11 @@ function viewTeacher(app) {
     const res = { ym: r.ym, label: r.round ? r.label : null };
     const EXT = /^\d{4}-\d{2}$/.test(r.ym || '') || (r.from && r.to) ? certExtrasAll(r.ym, r.round && r.from ? { from: r.from, to: r.to } : null) : {};
     const OI = certOrderMap({ ranks: ranksOf }, Object.fromEntries(D.students.map((st) => [st.id, { ...(EXT[st.id] || {}), ...(r.certs?.[st.id]?.extras || {}) }])));
-    if (OI) return byCertRank(D.students.map((st) => certFor(res, st, ranksOf[st.id] || { points: 0 }, { ...(EXT[st.id] || {}), ...(r.certs?.[st.id]?.extras || {}) }, OI)).filter(Boolean));
-    return D.students.map((st) => { const X = { ...(EXT[st.id] || {}), ...(r.certs?.[st.id]?.extras || {}) }; return (ranksOf[st.id] || (certOpt().special && ((X.chR && X.chR <= 10) || (X.hmR && X.hmR <= 10)))) ? certFor(res, st, ranksOf[st.id] || { points: 0 }, X) : null; }).filter(Boolean);
+    if (OI) return byCertRank(bStudents().map((st) => certFor(res, st, ranksOf[st.id] || { points: 0 }, { ...(EXT[st.id] || {}), ...(r.certs?.[st.id]?.extras || {}) }, OI)).filter(Boolean));
+    return bStudents().map((st) => { const X = { ...(EXT[st.id] || {}), ...(r.certs?.[st.id]?.extras || {}) }; return (ranksOf[st.id] || (certOpt().special && ((X.chR && X.chR <= 10) || (X.hmR && X.hmR <= 10)))) ? certFor(res, st, ranksOf[st.id] || { points: 0 }, X) : null; }).filter(Boolean);
   }
   function seasonCerts(x) {
-    const [f, to] = seasonRange(x), res = computeRange(boardSubs(), D.students, D.classes, f, to);
+    const [f, to] = seasonRange(x), res = computeRange(boardSubs(), bStudents(), bClasses(), f, to);
     return D.students.map((st) => { const w = monthTitle(res.ranks[st.id]); return w && { ym: 'season-' + x.id, name: st.name, title: w.title, line: w.line, rank: w.rank, month: x.name, season: x.name, period: `في ${x.name}`, color: x.color, points: res.ranks[st.id].points, className: className(st.classId), teacher: s.name || '', date: ar(new Date(x.announcedAt || Date.now()).toLocaleDateString('ar', { day: 'numeric', month: 'long', year: 'numeric' })) }; }).filter(Boolean);
   }
   /** كل المسابقات المنتهية التي لها شهادات */

@@ -537,7 +537,7 @@ async function makeCloud() {
       }
     },
     async listClasses() { return open(() => list('classes')); },
-    async saveClass(c) { const id = c.id || uid(); await setDoc(doc(db, 'classes', id), { name: c.name, createdAt: c.createdAt || now() }, { merge: true }); },
+    async saveClass(c) { const id = c.id || uid(); await setDoc(doc(db, 'classes', id), { name: c.name, createdAt: c.createdAt || now(), ...('guest' in c ? { guest: !!c.guest } : {}) }, { merge: true }); },
     async deleteClass(id) { await deleteDoc(doc(db, 'classes', id)); },
     async listStudents() { return list('roster'); },
     async saveStudents(arr) {
@@ -626,13 +626,14 @@ async function makeCloud() {
       if (completedAt) patch.completedAt = completedAt;
       await updateDoc(doc(db, 'khatmas', id), patch);
     },
-    async createChallenge(c) {
+    async createChallenge(c, limit = 3) {
       const id = uid(), day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date()).replace(/-/g, '');
       const cref = doc(db, 'roster', c.a.pn, 'chday', day), cur = await getDoc(cref);
       const n = (cur.exists() ? cur.data().n || 0 : 0) + 1;
-      if (n > 3) { const e = new Error('وصلت إلى ٣ تحديات اليوم. عُد غداً!'); e.code = 'daily-limit'; throw e; }
+      const AR = (x) => String(x).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d]);
+      if (n > limit) { const e = new Error(`وصلت إلى ${AR(limit)} تحديات اليوم. عُد غداً!`); e.code = 'daily-limit'; throw e; }
       const b = writeBatch(db); b.set(cref, { n }); b.set(doc(db, 'challenges', id), c);
-      try { await b.commit(); } catch (e) { if (e.code === 'permission-denied') { const x = new Error('لم يُقبل التحدي: إما أنك وصلت إلى ٣ تحديات اليوم، أو أن تاريخ جهازك ووقته غير صحيحين.'); x.code = 'daily-limit'; throw x; } throw e; }
+      try { await b.commit(); } catch (e) { if (e.code === 'permission-denied') { const x = new Error(`لم يُقبل التحدي: إما أنك وصلت إلى ${AR(limit)} تحديات اليوم، أو أن تاريخ جهازك ووقته غير صحيحين، أو أن زميلك لم يعد متاحاً للتحدي من خارج صفه.`); x.code = 'daily-limit'; throw x; } throw e; }
       return id;
     },
     async chToday(pn) { const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date()).replace(/-/g, ''); const d = await getDoc(doc(db, 'roster', pn, 'chday', day)).catch(() => null); return d?.exists() ? d.data().n || 0 : null; },

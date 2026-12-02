@@ -2262,3 +2262,12 @@ html.pg-lock, html.pg-lock body { overflow: hidden; overscroll-behavior: none; }
 .lk-m.r2.st { color: #4b5563; background: linear-gradient(90deg, #e5e7eb, #f3f4f6 60%, transparent); border-radius: 6px; padding-inline: 5px; width: fit-content; }
 .lk-m.r3.st { color: #7c3d12; background: linear-gradient(90deg, #f3d3b5, #fbeadb 60%, transparent); border-radius: 6px; padding-inline: 5px; width: fit-content; }
 [data-theme="dark"] .lk-m.r2.st { color: #374151; } [data-theme="dark"] .lk-m.r3.st { color: #7c3d12; }
+/* 🌐 التحدي من خارج الصف والضيوف */
+.ch-x-names{display:flex;flex-wrap:wrap;gap:5px}
+.ch-x-names span{background:rgba(13,92,70,.08);border-radius:999px;padding:2px 9px}
+.ch-per{display:grid;gap:6px}
+.pk-list{max-height:55vh;overflow:auto;display:grid;gap:6px}
+.pk-list summary{cursor:pointer;font-weight:700}
+.pk-it{display:flex;gap:6px;align-items:center;padding:4px 14px;font-size:13.5px}
+.guest-card{border:2px dashed rgba(13,92,70,.35)}
+.ch-per select,.lim-box #chPerSt,.lim-box #chPerN{width:auto;min-width:0}

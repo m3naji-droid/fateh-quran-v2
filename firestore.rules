@@ -13,8 +13,15 @@ service cloud.firestore {
     // حد ٣ تحديات يومياً: إنشاء التحدي يجب أن يرفع عدّاد اليوم بواحد في الدفعة نفسها، ولا يتجاوز ٣
     function chDayOk(pn) {
       let p = /databases/$(database)/documents/roster/$(pn)/chday/$(rdKey());
-      return existsAfter(p) && getAfter(p).data.n <= lim('chDaily', 3)
+      return existsAfter(p) && getAfter(p).data.n <= lim('chPer', {}).get(pn, lim('chDaily', 3))
         && ((!exists(p) && getAfter(p).data.n == 1) || (exists(p) && getAfter(p).data.n == get(p).data.n + 1));
+    }
+    // 🌐 التحدي من خارج الصف: الطالب «مفتوح» إن اختار المعلم «الكل»، أو اختاره بعينه، أو كان في صف ضيوف
+    function chOpenR(pn) {
+      let c = /databases/$(database)/documents/leaderboard/challengeCfg;
+      let cls = get(/databases/$(database)/documents/roster/$(pn)).data.classId;
+      return (exists(c) && (get(c).data.get('cross', 'class') == 'all' || pn in get(c).data.get('crossPns', [])))
+        || get(/databases/$(database)/documents/classes/$(cls)).data.get('guest', false) == true;
     }
     // التسجيل في بطولة الأبطال مفتوح (leaderboard/heroReg) ولم يحن موعد إغلاقه
     function regOpen() {
@@ -178,7 +185,8 @@ service cloud.firestore {
       allow create: if isStudent(request.resource.data.a.pn)
         && request.resource.data.pns == [request.resource.data.a.pn, request.resource.data.b.pn]
         && request.resource.data.a.pn != request.resource.data.b.pn
-        && get(/databases/$(database)/documents/roster/$(request.resource.data.b.pn)).data.classId == get(/databases/$(database)/documents/roster/$(request.resource.data.a.pn)).data.classId
+        && (get(/databases/$(database)/documents/roster/$(request.resource.data.b.pn)).data.classId == get(/databases/$(database)/documents/roster/$(request.resource.data.a.pn)).data.classId
+            || (chOpenR(request.resource.data.a.pn) && chOpenR(request.resource.data.b.pn)))
         && request.resource.data.ra == null && request.resource.data.rb == null
         && request.resource.data.get('mode', 'hifz') in ['hifz', 'recite']
         && chDayOk(request.resource.data.a.pn);
