@@ -2964,8 +2964,8 @@ function viewStudent(app) {
   function openCar() {
     if (carComp) return;
     carComp = {};
-    import('./car.js').then((m) => {
-      carComp = m.mountCar({
+    Promise.all([import('./car.js'), store.getCarVoice().catch(() => null)]).then(([m, v]) => {
+      carComp = m.mountCar({ again: v?.url || '',
         reciter: FEAT.car?.reciter || pref.get('reciter', RECITERS[0].id), lastRange: pref.get('lastRange', null), smart: carSmart,
         himma: () => hmTotal(), onAyah: (x) => { recordProgress(x); earnTraining(x); }, onMiss: carMiss, onHit: carHit,
         onEnd: ({ sec }) => { if (sec >= 60) logAct('practice', sec); },
@@ -6373,11 +6373,45 @@ function viewTeacher(app) {
         ${c.mode === 'pns' ? `<div class="row" style="gap:6px;flex-wrap:wrap">${c.pns.slice(0, 12).map((p) => `<span class="pill">${esc(nm(p))}</span>`).join('')}${c.pns.length > 12 ? `<span class="pill mute">+ ${ar(c.pns.length - 12)}</span>` : ''}<button class="btn sm" type="button" id="carPk">${c.pns.length ? '✏️ تعديل الطلاب' : '➕ اختر الطلاب'}</button></div>` : ''}
         ${c.mode === 'classes' ? `<div class="row" style="gap:10px;flex-wrap:wrap">${D.classes.map((k) => `<label class="row small" style="gap:5px"><input type="checkbox" data-cc="${esc(k.id)}" ${c.classes.includes(k.id) ? 'checked' : ''}> ${k.guest ? '🧳 ' : ''}${esc(k.name)}</label>`).join('')}</div>` : ''}
         <label class="row small" style="gap:6px">القارئ الافتراضي<select id="carRc"><option value="">الذي اختاره الطالب في الإعدادات</option>${RECITERS.map((r) => `<option value="${r.id}" ${c.reciter === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>
+        <div class="lim-box" id="carVo"></div>
         <p class="small muted" style="margin:0">💡 يظهر للطالب مربع «🚗 وضع السيارة» في صفحته وزر في «تدريب حر». ومن لا يراه يظهر له المربع «قريباً». وهو للراكب لا للسائق.</p>`;
       $$('[data-cm]', host).forEach((b) => (b.onclick = () => { c.mode = b.dataset.cm; if (c.mode === 'pns' && !c.pns.length) { paint(); return pickStudents(c.pns, (L) => { c.pns = L; save(); }, 'من يرى وضع السيارة؟'); } save(); }));
       const pk = $('#carPk', host); if (pk) pk.onclick = () => pickStudents(c.pns, (L) => { c.pns = L; save(); }, 'من يرى وضع السيارة؟');
       $$('[data-cc]', host).forEach((i) => (i.onchange = () => { c.classes = i.checked ? [...new Set([...c.classes, i.dataset.cc])] : c.classes.filter((x) => x !== i.dataset.cc); save(); }));
       $('#carRc', host).onchange = (e) => { c.reciter = e.target.value; save(); };
+      paintVo();
+    };
+    /* 🎙️ صوت «أعِد» بصوت المعلم: يُسجَّل مرة ويسمعه كل الطلاب عند الخطأ في «القراءة المتصلة» */
+    let vo = null, rec = null;
+    try { vo = await store.getCarVoice(); } catch {}
+    const paintVo = () => {
+      const h = $('#carVo', host); if (!h) return;
+      h.innerHTML = `<b class="small">🎙️ صوت «أعِد» بصوتك</b>
+        <p class="small muted" style="margin:4px 0 8px">يسمعه الطالب في «القراءة المتصلة» إذا أخطأ. قل «أعِد» بوضوح بعد الضغط، ثم «إيقاف». ${vo ? '' : 'بلا تسجيل يسمع الطالب نغمة تنبيه.'}</p>
+        <div class="row" style="gap:8px;flex-wrap:wrap">${rec ? '<button class="btn danger" type="button" id="voStop">⏹ إيقاف</button><span class="small">🔴 يسجّل…</span>' : `<button class="btn primary" type="button" id="voRec">🎙️ ${vo ? 'أعد التسجيل' : 'سجّل «أعِد»'}</button>${vo ? `<button class="btn" type="button" id="voPlay">▶ استمع</button><button class="btn ghost" type="button" id="voDel">🗑 احذف</button>` : ''}`}</div>`;
+      const q = (id) => h.querySelector(id);
+      if (q('#voPlay')) q('#voPlay').onclick = () => { try { new Audio(vo.url).play(); } catch {} };
+      if (q('#voDel')) q('#voDel').onclick = async () => { try { await store.setCarVoice(null); vo = null; toast('حُذف الصوت'); } catch (e) { toast('تعذّر الحذف: ' + (e.code || e.message)); } paintVo(); };
+      if (q('#voStop')) q('#voStop').onclick = () => rec?.stop();
+      if (q('#voRec')) q('#voRec').onclick = async () => {
+        let st;
+        try { st = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { toast('🎙️ ' + (e.message || 'تعذّر فتح الميكروفون')); return; }
+        const chunks = [], r = new MediaRecorder(st);
+        r.ondataavailable = (e) => e.data?.size && chunks.push(e.data);
+        r.onstop = async () => {
+          clearTimeout(r.t); st.getTracks().forEach((t) => t.stop()); rec = null; paintVo();
+          try {
+            const { blobToWav } = await import('./wav.js');
+            const w = await blobToWav(new Blob(chunks, { type: r.mimeType || 'audio/webm' }));
+            if (w.url.length > 700000) throw new Error('التسجيل طويل. قل «أعِد» فقط.');
+            await store.setCarVoice({ url: w.url, sec: Math.round(w.sec * 10) / 10 });
+            vo = { url: w.url, sec: w.sec }; toast('حُفظ صوتك ✓'); try { new Audio(w.url).play(); } catch {}
+          } catch (e) { toast(e.message || 'تعذّر الحفظ'); }
+          paintVo();
+        };
+        r.start(); rec = r; r.t = setTimeout(() => r.state !== 'inactive' && r.stop(), 4000); // ٤ ثوانٍ على الأكثر
+        paintVo();
+      };
     };
     paint();
   }

@@ -7,6 +7,7 @@ import { rangeWords, surahName, ayahCount, getSurahs, toArabicDigits as ar } fro
 import { RecitationSession, hasRecognition, RECITERS, ayahAudioUrl, openMic } from './speech.js';
 import { align, score } from './align.js';
 import { ClipPlayer, clipFor } from './talqeen.js';
+import { toneUrl } from './wav.js';
 
 export const CAR_MODES = [
   ['complete', 'أكمل الآية', 'يقرأ القارئ بداية الآية، وتكملها أنت'],
@@ -74,7 +75,6 @@ export function mountCar(ctx) {
   const P = { src: 'smart', mode: 'complete', dur: 10, surah: ctx.lastRange?.surah || 67, from: 1, to: 0, reciter: ctx.reciter || RECITERS[0].id, ...loadPref() };
   const fixTo = () => { const n = ayahCount(P.surah); P.from = Math.min(n, Math.max(1, +P.from || 1)); if (!(+P.to >= P.from) || +P.to > n) P.to = Math.min(n, P.from + 9); };
   fixTo();
-  try { speechSynthesis?.getVoices(); } catch {} // تُحمَّل الأصوات مبكراً لصوت «أعِد»
   if (!RECITERS.some((r) => r.id === P.reciter)) P.reciter = RECITERS[0].id;
   if (!hasRecognition) P.mode = 'listen';
   const player = new ClipPlayer();
@@ -82,17 +82,17 @@ export function mountCar(ctx) {
   let R = null, gen = 0; // حالة الجلسة الجارية، ورقم الجلسة (لكيلا تستمر حلقة جلسة سابقة)
 
   /* ---------- أدوات الصوت ---------- */
-  function tone(kind) {
-    try {
-      if (!ac) return;
-      const seq = kind === 'ok' ? [[660, 0, 0.12], [880, 0.13, 0.18]] : kind === 'bad' ? [[330, 0, 0.18], [247, 0.2, 0.25]] : [[587, 0, 0.09]];
-      seq.forEach(([f, t, d]) => {
-        const o = ac.createOscillator(), g = ac.createGain(), t0 = ac.currentTime + t;
-        o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.25, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
-        o.connect(g).connect(ac.destination); o.start(t0); o.stop(t0 + d + 0.02);
-      });
-    } catch {}
+  // النغمات وصوت «أعِد» عبر عنصر صوت (لا WebAudio): في آيفون يخفت صوت WebAudio أو ينتقل لسماعة المكالمات أثناء فتح الميكروفون
+  const TONES = { ok: [[660, 0, 0.12], [880, 0.13, 0.2]], bad: [[392, 0, 0.18], [294, 0.2, 0.28]], go: [[587, 0, 0.1]] }, TU = {};
+  const fx = new Audio(); fx.preload = 'auto';
+  function playFx(url, maxMs = 3500) {
+    return new Promise((res) => {
+      let t = 0; const done = () => { clearTimeout(t); fx.onended = fx.onerror = null; res(); };
+      t = setTimeout(done, maxMs);
+      try { fx.onended = fx.onerror = done; fx.src = url; fx.currentTime = 0; fx.volume = 1; const p = fx.play(); if (p?.catch) p.catch(done); } catch { done(); }
+    });
   }
+  function tone(kind) { try { TU[kind] = TU[kind] || toneUrl(TONES[kind] || TONES.go); return playFx(TU[kind], 1200); } catch { return Promise.resolve(); } }
   const playAyah = (s, a) => player.play(ayahAudioUrl(P.reciter, s, a), 0, null, 1);
   async function playPart(s, a, W, k, ws = 0) {
     try {
@@ -105,19 +105,10 @@ export function mountCar(ctx) {
       return player.play(c.url, start, end, 1);
     } catch { return false; }
   }
-  /** صوت «أعِد» بصوت الجهاز العربي، وإلا فنغمة خطأ */
-  function sayAgain() {
-    return new Promise((res) => {
-      const done = () => { clearTimeout(t); res(); };
-      const t = setTimeout(res, 2500);
-      try {
-        const ss = window.speechSynthesis, v = ss?.getVoices().find((x) => /^ar/i.test(x.lang));
-        if (!ss || !v) { tone('bad'); setTimeout(done, 600); return; }
-        const u = new SpeechSynthesisUtterance('أَعِدْ'); u.lang = v.lang; u.voice = v; u.rate = 0.9;
-        u.onend = u.onerror = () => setTimeout(done, 150);
-        ss.cancel(); ss.speak(u);
-      } catch { tone('bad'); setTimeout(done, 600); }
-    });
+  /** «أعِد» بصوت المعلم المسجّل، وإلا فنغمة تنبيه واضحة */
+  async function sayAgain() {
+    if (ctx.again) { await playFx(ctx.again, 4000); return; }
+    await tone('bad'); await sleep(150); await tone('bad');
   }
   async function wake() { try { lock = await navigator.wakeLock?.request('screen'); } catch {} }
   const onVis = () => { if (document.visibilityState === 'visible' && R) wake(); }; // يُفقد قفل الشاشة عند الخروج من الصفحة
@@ -258,7 +249,7 @@ export function mountCar(ctx) {
     for (let attempt = 1; attempt <= 2; attempt++) {
       ov.querySelector('#cSt').textContent = attempt === 1 ? (st.kind === 'complete' ? '🎙️ أكمل الآية' : st.kind === 'next' ? '🎙️ ما الآية التي بعدها؟' : '🎙️ دورك') : '🎙️ أعدها الآن';
       paintAyah(W, { k, shown: [] }); setPhase('mic', '🎙️', 'أسمعك…');
-      tone('go'); await sleep(250);
+      await tone('go'); await sleep(100);
       if (cut()) return 'cut';
       const r = await hear(target, W, k, my);
       if (cut()) return 'cut';
@@ -306,6 +297,7 @@ export function mountCar(ctx) {
     const D = R.rd;
     while (!cut()) {
       if (D.pos >= D.W.length) return 'done';
+      await tone('go'); if (cut()) return 'cut';
       const r = await readRun(D, my);
       if (cut() || r.type === 'cut') return 'cut';
       if (r.type === 'err') { const g = await readErr(D, r.e, r.stall, my); if (g === 'cut') return 'cut'; }
@@ -345,7 +337,7 @@ export function mountCar(ctx) {
       ov.querySelector('#cSt').textContent = base === 0 && !D.started ? '🎙️ ابدأ القراءة' : '🎙️ أكمل القراءة';
       D.started = true;
       ov.querySelector('#cFb').textContent = '';
-      setPhase('mic', '🎙️', 'أسمعك…'); paintRead(D); tone('go');
+      setPhase('mic', '🎙️', 'أسمعك…'); paintRead(D);
       sess = new RecitationSession({
         stream, ac, idleSeconds: 8, maxSeconds: 3600,
         onLevel: (v) => bars.forEach((b, i) => (b.style.height = 6 + Math.round(v * (18 + ((i * 7) % 13) * 2)) + 'px')),
@@ -387,7 +379,7 @@ export function mountCar(ctx) {
     const m = { s: D.s, a, w: w.text };
     if (!R.miss.some((x) => x.s === m.s && x.a === m.a)) R.miss.push(m);
     ctx.onMiss?.(m);
-    tone('bad');
+    await tone('bad');
     setPhase('spk', '🔊', 'اسمع الموضع ثم أعده وأكمل');
     ov.querySelector('#cSt').textContent = '🔊 القارئ يقرأ الموضع';
     ov.querySelector('#cFb').textContent = `الصحيح: «${w.text}»`;
@@ -467,6 +459,7 @@ export function mountCar(ctx) {
     try { lock?.release(); } catch {}
     stream?.getTracks().forEach((t) => t.stop()); stream = null;
     try { ac?.close(); } catch {}
+    try { fx.pause(); } catch {}
     document.removeEventListener('visibilitychange', onVis);
     document.documentElement.classList.remove('car-on');
     ov.remove();

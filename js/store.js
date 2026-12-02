@@ -313,6 +313,8 @@ const local = {
   // 🏰 أرض المقرأة ووقف المصاحف
   async getQasrCfg() { return LS.get('qasrCfg', null); },
   async getCarCfg() { return LS.get('carCfg', null); },
+  async getCarVoice() { return LS.get('carVoice', null); },
+  async setCarVoice(v) { LS.set('carVoice', v ? { ...v, at: now() } : null); },
   async setCarCfg(c) { LS.set('carCfg', { ...c, at: now() }); },
   async setQasrCfg(c) { LS.set('qasrCfg', c); },
   async listPlots() { return Object.entries(LS.get('plots', {})).map(([id, v]) => ({ id, ...v })); },
@@ -843,6 +845,9 @@ async function makeCloud() {
     // 🏰 أرض المقرأة: leaderboard/qasrCfg، وقطع الأرض في plots/{c_r}، والشراء يُخصم من المحفظة في الدفعة نفسها
     async getQasrCfg() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'qasrCfg')); return d.exists() ? d.data() : null; },
     async getCarCfg() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'carCfg')); return d.exists() ? d.data() : null; },
+    // صوت «أعِد» بصوت المعلم: WAV صغير (أقل من ١٥٠ ك.ب) داخل مستند
+    async getCarVoice() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'carVoice')); const v = d.exists() ? d.data() : null; return v?.url ? v : null; },
+    async setCarVoice(v) { await setDoc(doc(db, 'leaderboard', 'carVoice'), v ? { ...v, at: now() } : { url: '', at: now() }); },
     async setCarCfg(c) { await setDoc(doc(db, 'leaderboard', 'carCfg'), { ...c, at: now() }); },
     async setQasrCfg(c) { await setDoc(doc(db, 'leaderboard', 'qasrCfg'), c); },
     async listPlots() { await ensureAnon(); return list('plots'); },
