@@ -119,8 +119,8 @@ export function advance(t, matches, now = new Date()) {
   const ms = now.getTime();
   const cur = Math.max(0, ...matches.map((m) => m.round));
   const roundM = matches.filter((m) => m.round === cur);
-  // ٠) مهلة كل مباراة ٢٤ ساعة من بدايتها (تُقصَّر مباريات البطولات التي بدأت بمهلة أطول، وتبقى الجولات الفاصلة ومن مُدِّد له سابقاً)
-  roundM.filter((m) => !m.done && !m.live && !m.bye && !m.tb && !m.ext && m.deadline && m.createdAt).forEach((m) => {
+  // ٠) مهلة كل مباراة ٢٤ ساعة من بدايتها بلا تمديد (تُقصَّر مباريات البطولات التي بدأت بمهلة أطول أو مُدِّدت، وتبقى الجولات الفاصلة)
+  roundM.filter((m) => !m.done && !m.live && !m.bye && !m.tb && m.deadline && m.createdAt).forEach((m) => {
     const cap = new Date(m.createdAt).getTime() + MATCH_H * 3600e3;
     if (new Date(m.deadline).getTime() > cap + 60e3) { m.deadline = new Date(cap).toISOString(); res.updates.push({ id: m.id, patch: { deadline: m.deadline } }); }
   });
@@ -135,7 +135,7 @@ export function advance(t, matches, now = new Date()) {
     }
     const end = m.live ? (m.startAt ? new Date(m.startAt).getTime() + (LIVE_MIN + 2) * 60e3 : Infinity) : new Date(m.deadline).getTime();
     // لم يسلّم أي منهما في المهلة: قرعة مباشرة بلا تمديد
-    if (ms > end && !m.ra && !m.rb) { const w2 = Math.random() < 0.5 ? m.a.pn : m.b.pn; res.updates.push({ id: m.id, patch: { done: true, winner: w2, draw: true } }); m.done = true; m.winner = w2; }
+    if (ms > end && !m.ra && !m.rb) { const w2 = Math.random() < 0.5 ? m.a.pn : m.b.pn; res.updates.push({ id: m.id, patch: { done: true, winner: w2, draw: true } }); m.done = true; m.winner = w2; res.events.push({ type: 'draw', m }); }
   });
   if (!roundM.length || roundM.some((m) => !m.done)) return res;
   // ٢) الدور التالي

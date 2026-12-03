@@ -5693,6 +5693,11 @@ function viewTeacher(app) {
     for (const m of r.creates.filter((y) => y.bye && !y.wait)) await push(m.a.pn, { title: `🍀 ${x.name}: تأهلت بالقرعة`, body: `عدد المتسابقين فردي، فتأهلت مباشرة إلى الدور ${ar(m.round + 1)}. استعد!` });
     for (const ev of r.events) {
       if (ev.type === 'ext') for (const p of [ev.m.a, ev.m.b]) await push(p.pn, { mid: ev.m.id, title: `⏳ ${x.name}: تمديد ٢٤ ساعة`, body: `لم يسلّم أي منكما. هذه فرصة أخيرة، وبعدها تُحسم المباراة بالقرعة.` });
+      if (ev.type === 'draw') {
+        const W = ev.m.winner === ev.m.a.pn ? ev.m.a : ev.m.b, L = W === ev.m.a ? ev.m.b : ev.m.a;
+        await push(W.pn, { mid: ev.m.id, title: `🍀 ${x.name}: تأهلت بالقرعة`, body: `انتهت مهلة الـ${ar(MATCH_H)} ساعة ولم يسلّم أي منكما، فأُجريت القرعة وتأهلت على ${L.name}. لا تفوّت مباراتك القادمة!` });
+        await push(L.pn, { mid: ev.m.id, title: `${x.name}: حُسمت مباراتك بالقرعة`, body: `انتهت مهلة الـ${ar(MATCH_H)} ساعة ولم يسلّم أي منكما، فأُجريت القرعة وتأهل ${W.name}. شكراً لمشاركتك، وننتظرك في البطولة القادمة.` });
+      }
       if (ev.type === 'classChamp') await push(ev.who.pn, { title: `🏅 أنت بطل صفك في ${x.name}!`, body: `مبارك! +${ar(HPTS.classChamp)} نقاط في لوحة الشرف، وتنتقل إلى مرحلة النخبة بين الصفوف.` });
     }
     const champ = r.events.find((e) => e.type === 'champ');
