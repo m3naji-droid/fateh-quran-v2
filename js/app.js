@@ -5610,6 +5610,7 @@ function viewTeacher(app) {
   const regEntries = () => { const R = D.heroRegs || {}, seen = new Set(); return Object.entries(R).filter(([k, v]) => k !== '_id' && R._id === D.heroReg?.id && v?.pn && !seen.has(v.pn) && seen.add(v.pn)).map(([k, v]) => ({ k, ...v })); };
   async function heroRegDraw(reg) {
     if (regDrawing) return; regDrawing = true;
+    let created = null;
     try {
       if (!(await store.claimHeroReg(reg.id, 'teacher'))) return;
       D.heroRegs = await store.getHeroRegs();
@@ -5622,11 +5623,20 @@ function viewTeacher(app) {
         return;
       }
       const cls = [...new Set(studs.map((x) => x.classId))];
+      // بطولة هذا التسجيل موجودة مسبقاً (قرعة سابقة): لا نكررها
+      const prev = (await store.listTourneys().catch(() => [])).find((t) => t.reg === reg.id);
+      if (prev) { await store.patchHeroReg({ status: 'done', tid: prev.id, doneAt: new Date().toISOString() }); return; }
       const x = { ...reg.draft, name: reg.name || reg.draft.name, status: 'running', stage: 'class', classIds: (reg.draft.classIds || []).filter((c) => cls.includes(c)), classChamps: {}, reg: reg.id, createdAt: new Date().toISOString() };
+      created = x;
       const ms = await startTourney(x, studs, { quiet: true });
       await store.patchHeroReg({ status: 'done', tid: x.id, n: studs.length, doneAt: new Date().toISOString() });
       toast(`🎲 أُغلق التسجيل وجرت قرعة «${x.name}» بين ${ar(studs.length)} متسابقاً (${ar(ms.filter((y) => !y.bye).length)} مباراة).`);
-    } catch (e) { console.warn('heroRegDraw', e); toast('تعذرت القرعة: ' + (e.code || e.message)); try { await store.patchHeroReg({ status: 'open' }); } catch {} }
+    } catch (e) {
+      console.warn('heroRegDraw', e);
+      // إن أُنشئت البطولة فلا نعيد فتح التسجيل (كان ذلك يكرر القرعة)
+      if (created?.id) { try { await store.patchHeroReg({ status: 'done', tid: created.id, doneAt: new Date().toISOString() }); } catch {} return; }
+      toast('تعذرت القرعة: ' + (e.code || e.message)); try { await store.patchHeroReg({ status: 'open' }); } catch {}
+    }
     finally { regDrawing = false; }
   }
   /** يُنشئ البطولة والدور الأول ويرسل لكل طالب خصمه */
@@ -5667,8 +5677,20 @@ function viewTeacher(app) {
   }
   const heroRedraw = () => { clearTimeout(heroDrawT); heroDrawT = setTimeout(() => { const h = document.getElementById('hrAdm'); if (h && tab === 'comp') drawHeroAdmin(h); heroModal?.(); }, 300); };
   let heroModal = null;
+  /** بطولات مكررة من قرعة تسجيل واحد: نُبقي التي فيها أكثر تسجيلات (ثم الأحدث) */
+  const recN = (ms) => (ms || []).reduce((n, m) => n + (m.ra && !m.ra.byT ? 1 : 0) + (m.rb && !m.rb.byT ? 1 : 0) + (m.hist || []).reduce((k, h) => k + (h.ra ? 1 : 0) + (h.rb ? 1 : 0), 0), 0);
+  function heroDups() {
+    const by = {}; (D.tourneys || []).filter((t) => t.reg).forEach((t) => (by[t.reg] = by[t.reg] || []).push(t));
+    const out = {}; Object.values(by).filter((L) => L.length > 1).forEach((L) => {
+      const keep = [...L].sort((a, b) => recN(D.hMatches?.[b.id]) - recN(D.hMatches?.[a.id]) || (b.createdAt || '').localeCompare(a.createdAt || ''))[0];
+      L.forEach((t) => (out[t.id] = { keep: keep.id, dup: t.id !== keep.id, n: L.length }));
+    });
+    return out;
+  }
   async function heroTick(x) {
     if (heroBusy || x.status !== 'running' || !D.hMatches?.[x.id]) return;
+    if ((D.tourneys || []).some((t) => t.reg && t.reg === x.reg && t.id !== x.id && t.status === 'running' && !D.hMatches?.[t.id])) return; // ننتظر تحميل البطولات المكررة
+    if (heroDups()[x.id]?.dup) return; // بطولة مكررة: لا تتقدم ولا ترسل إشعارات حتى تُحذف
     heroBusy = true;
     try {
       const ms = D.hMatches[x.id].map((m) => ({ ...m }));
@@ -5728,14 +5750,22 @@ function viewTeacher(app) {
     host.innerHTML = `<div class="row" style="justify-content:space-between"><h3 style="margin:0">🏆 الأبطال (خروج المغلوب)</h3><span class="row" style="gap:4px"><button class="btn sm" type="button" id="hrCheer">🎉 عبارات التشجيع</button>${run ? '' : '<button class="btn sm primary" type="button" id="hrNew">+ بطولة جديدة</button>'}</span></div>
       ${regAdminHtml()}
       <p class="small muted" style="margin:0">يتنافس كل طالبين من الصف نفسه، والفائز يستمر حتى يبقى بطل لكل صف، ثم قرعة بين أبطال الصفوف حتى بطل الأبطال. التقييم آلي بدقة الكلمات فقط ولا يتدخل المعلم. يختار البرنامج لكل متنافسَين مقطعاً من السور التي تحددها بعدد الآيات الذي تحدده لكل دور. النصف والنهائي ومباراة المركز الثالث مباشرة (${ar(LIVE_MIN)} دقائق) بمقطع مفاجئ وتحليل تجويد آلي إلزامي.</p>
-      ${L.length ? `<ul class="kh-list">${L.slice(0, 6).map((x) => { const ms = D.hMatches?.[x.id] || [], need = ms.filter((m) => m.live && !m.done && !m.startAt).length;
+      ${(() => { const DP = heroDups(), n = Object.values(DP).filter((d) => d.dup).length; return n ? `<div class="hr-dup"><b>⚠️ تكررت القرعة ${n === 1 ? 'مرة' : n === 2 ? 'مرتين' : `${ar(n)} مرات`}</b><span class="small">أُنشئت البطولة أكثر من مرة من تسجيل واحد بسبب خطأ أُصلح الآن. أبقينا التي سجّل فيها الطلاب أكثر (عليها ✅)، والمكررة متوقفة لا تتقدم ولا ترسل إشعارات. احذف المكررات لتختفي نقاطها من لوحة الشرف.</span><button class="btn sm danger" type="button" id="hrDupDel">🧹 احذف المكررات (${ar(n)})</button></div>` : ''; })()}
+      ${L.length ? `<ul class="kh-list">${L.slice(0, 8).map((x) => { const ms = D.hMatches?.[x.id] || [], need = ms.filter((m) => m.live && !m.done && !m.startAt).length, dp = heroDups()[x.id];
+        const meta = `<span class="small muted">أُنشئت ${esc(ar(new Date(x.createdAt || 0).toLocaleString('ar', { weekday: 'long', hour: 'numeric', minute: '2-digit' })))} · 🎙️ ${(() => { const k = recN(ms); return k === 0 ? 'لا تسجيلات' : k === 1 ? 'تسجيل واحد' : k === 2 ? 'تسجيلان' : k <= 10 ? `${ar(k)} تسجيلات` : `${ar(k)} تسجيلاً`; })()}${dp ? (dp.dup ? ' · <b style="color:#b42318">مكررة ⏸</b>' : ' · <b style="color:#0d5c46">✅ المعتمدة</b>') : ''}</span>`;
         const wt = x.status === 'running' ? heroWaiting(ms) : [], WHY = { pend: '🎧 تسجيل بانتظار تقييمك (من تبويب التحديات والمسابقات)', tb: '⚖️ جولة فاصلة بعد التعادل', ext: '⏳ تمديد سابق', open: '⏱️ لم يسلّم', live: '📺 مباراة مباشرة' };
         const wHtml = wt.length ? `<details class="hr-wait"><summary>⏳ الدور التالي ينتظر ${wt.length === 1 ? 'مباراة واحدة' : wt.length === 2 ? 'مباراتين' : `${ar(wt.length)} مباريات`}</summary>${wt.map((w) => `<div class="small">• ${esc(w.m.a?.name || '')} × ${esc(w.m.b?.name || '')}: ${WHY[w.why]}${w.why === 'open' || w.why === 'tb' || w.why === 'ext' ? `${w.who.length ? ` (${w.who.map(esc).join(' و')})` : ''}، ${w.over ? 'انتهت المهلة وتُحسم الآن' : `حتى ${ar(new Date(w.until).toLocaleString('ar', { weekday: 'long', hour: 'numeric', minute: '2-digit' }))}`}` : ''}</div>`).join('')}</details>` : '';
-        return `<li><div><b>${esc(x.name)}</b><span class="small muted">${esc(stageLabel(x, ms))}${x.champion ? ` · البطل: ${esc(x.champion.name)}` : ''}</span>${wHtml}${need ? `<span class="pill warn">📅 ${need === 1 ? 'مباراة مباشرة تنتظر موعداً' : `${ar(need)} مباريات مباشرة تنتظر مواعيدها`}</span>` : ''}</div>
+        return `<li${dp?.dup ? ' class="hr-li-dup"' : ''}><div><b>${esc(x.name)}</b><span class="small muted">${esc(stageLabel(x, ms))}${x.champion ? ` · البطل: ${esc(x.champion.name)}` : ''}</span>${meta}${dp?.dup ? '' : wHtml}${need ? `<span class="pill warn">📅 ${need === 1 ? 'مباراة مباشرة تنتظر موعداً' : `${ar(need)} مباريات مباشرة تنتظر مواعيدها`}</span>` : ''}</div>
         <div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn sm${need ? ' gold' : ''}" type="button" data-hrv="${esc(x.id)}">إدارة</button>${x.status === 'done' ? `<button class="btn sm gold" type="button" data-hrc="${esc(x.id)}">🏅 الشهادات</button>` : ''}<button class="btn sm danger" type="button" data-hrd="${esc(x.id)}">حذف</button></div></li>`; }).join('')}</ul>` : ''}`;
     $('#hrNew', host) && ($('#hrNew', host).onclick = newTourney);
     wireRegAdmin(host);
     $('#hrCheer', host).onclick = editCheers;
+    const dd = $('#hrDupDel', host); if (dd) dd.onclick = async () => {
+      const DP = heroDups(), ids = Object.entries(DP).filter(([, d]) => d.dup).map(([id]) => id);
+      if (!(await confirmBox(`حذف ${ids.length === 1 ? 'البطولة المكررة' : `${ar(ids.length)} بطولات مكررة`} بكل مبارياتها؟ تبقى البطولة المعتمدة (✅) كما هي.`, 'احذف المكررات'))) return;
+      dd.disabled = true;
+      try { for (const id of ids) { await store.deleteTourney(id); delete D.hMatches[id]; } D.tourneys = D.tourneys.filter((y) => !ids.includes(y.id)); await loadHeroesT(); schedulePublish(); toast('حُذفت المكررات ✓'); } catch (e) { dd.disabled = false; toast('تعذر الحذف: ' + (e.code || e.message)); }
+    };
     $$('[data-hrv]', host).forEach((b) => (b.onclick = () => manageTourney(b.dataset.hrv)));
     $$('[data-hrc]', host).forEach((b) => (b.onclick = async () => { const x = L.find((y) => y.id === b.dataset.hrc); b.disabled = true; try { await downloadCertificatesPDF(heroCerts(x), 'heroes-certificates.pdf', (i, n) => (b.textContent = `${ar(i)}/${ar(n)}…`)); } catch (e) { toast(e.message); } b.disabled = false; b.textContent = '🏅 الشهادات'; }));
     $$('[data-hrd]', host).forEach((b) => (b.onclick = async () => {

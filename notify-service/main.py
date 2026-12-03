@@ -1269,6 +1269,7 @@ def run_hero_reg() -> dict | None:
     reg = _claim_reg(db.transaction(), ref, int(time.time() * 1000))
     if not reg:
         return None
+    created = None
     try:
         R = db.collection("leaderboard").document("heroRegs").get().to_dict() or {}
         draft, cls = reg.get("draft") or {}, set((reg.get("draft") or {}).get("classIds") or [])
@@ -1295,8 +1296,14 @@ def run_hero_reg() -> dict | None:
         t = {**draft, "name": name, "status": "running", "stage": "class", "classIds": [c for c in (draft.get("classIds") or []) if c in used],
              "classChamps": {}, "reg": reg["id"], "createdAt": now_iso()}
         t.pop("id", None)
+        # بطولة هذا التسجيل موجودة مسبقاً: لا نكررها
+        prev = list(where(db.collection("tourneys"), "reg", "==", reg["id"]).limit(1).stream())
+        if prev:
+            ref.update({"status": "done", "tid": prev[0].id, "doneAt": now_iso()})
+            return {"tid": prev[0].id, "dup": True}
         tref = db.collection("tourneys").document()
         tref.set(t)
+        created = tref.id
         ms = _first_round(t, studs, now)
         b = db.batch()
         for m in ms:
@@ -1305,6 +1312,8 @@ def run_hero_reg() -> dict | None:
             b.set(tref.collection("matches").document(mid), {k: v for k, v in m.items() if k != "id"})
         b.commit()
         hours = 24  # مهلة كل مباراة قبل النصف النهائي، بلا تمديد (MATCH_H في js/heroes.js)
+        # أُنشئت البطولة ومبارياتها: نغلق التسجيل الآن، فلا يعيد خطأ في الإشعارات القرعة من جديد
+        ref.update({"status": "done", "tid": tref.id, "n": len(studs), "doneAt": now_iso()})
         for m in ms:
             if m.get("bye"):
                 _student_notif(m["a"]["pn"], _rid(), {"type": "hero", "title": f"🍀 {name}: تأهلت بالقرعة", "body": "عدد المتسابقين في صفك فردي، فتأهلت مباشرة إلى الدور ٢. استعد!".translate(AR_DIGITS), "link": "./#/student", "tag": "hero-" + tref.id})
@@ -1316,7 +1325,8 @@ def run_hero_reg() -> dict | None:
         ref.update({"status": "done", "tid": tref.id, "n": len(studs), "doneAt": now_iso()})
         return {"tid": tref.id, "n": len(studs), "matches": len([m for m in ms if not m.get("bye")])}
     except Exception:
-        ref.update({"status": "open"})
+        # لا يُعاد فتح التسجيل إن أُنشئت البطولة (كان ذلك يكرر القرعة كل دورة)
+        ref.update({"status": "done", "tid": created, "doneAt": now_iso()} if created else {"status": "open"})
         raise
 
 
