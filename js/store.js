@@ -258,6 +258,9 @@ const local = {
   // التنبيهات داخل الموقع (محلياً: في هذا المتصفح فقط، والإشعارات على الجوال تحتاج النسخة السحابية)
   async addNotif(n) { const all = LS.get('notifs', []); const id = uid(); all.push({ id, createdAt: now(), ...n }); LS.set('notifs', all.slice(-200)); return id; },
   async addStudentNotif(pn, n) { return this.addNotif({ ...n, classId: 'stu:' + pn, studentId: pn }); },
+  // 🗑️ التنبيهات التي حذفها الطالب من قائمته: { ids: [...], before: iso } (تُخفى عنده فقط)
+  async getNotifHide(pn) { return LS.get('notifHide_' + pn, null); },
+  async setNotifHide(pn, v) { LS.set('notifHide_' + pn, v); },
   async listNotifs(classId, pn) { const from = Date.now() - NOTIF_DAYS * 864e5; return LS.get('notifs', []).filter((n) => (n.classId === 'all' || n.classId === classId || (pn && n.classId === 'stu:' + pn) || classId === '*') && new Date(n.createdAt).getTime() > from); },
   watchNotifs(classId, cb, pn) { this.listNotifs(classId, pn).then(cb); const h = (e) => { if (e.key === 'fp_notifs') this.listNotifs(classId, pn).then(cb); }; addEventListener('storage', h); return () => removeEventListener('storage', h); },
   async cleanupNotifs() { const from = Date.now() - NOTIF_DAYS * 864e5; LS.set('notifs', LS.get('notifs', []).filter((n) => new Date(n.createdAt).getTime() > from)); },
@@ -749,6 +752,9 @@ async function makeCloud() {
     // التنبيهات: مستند لكل تنبيه موجّه لصف أو للجميع، يقرؤه طلاب الصف ويكتبه المعلم
     async addNotif(n) { const id = uid(); await setDoc(doc(db, 'notifs', id), { ...n, createdAt: now() }); return id; },
     async addStudentNotif(pn, n) { const id = uid(); await setDoc(doc(db, 'roster', pn, 'notifs', id), { ...n, studentId: pn, createdAt: now() }); return id; },
+    // 🗑️ ما حذفه الطالب من تنبيهاته (يُخفى عنده فقط، ويبقى لغيره): roster/{pn}/notifs/_hide
+    async getNotifHide(pn) { await ensureAnon(); const d = await getDoc(doc(db, 'roster', pn, 'notifs', '_hide')).catch(() => null); return d?.exists() ? d.data() : null; },
+    async setNotifHide(pn, v) { await setDoc(doc(db, 'roster', pn, 'notifs', '_hide'), { ids: (v.ids || []).slice(-400), before: v.before || '', at: now() }); },
     async listNotifs(classId) {
       await ensureAnon();
       const from = Date.now() - NOTIF_DAYS * 864e5;
@@ -765,7 +771,7 @@ async function makeCloud() {
           (snap) => { parts.cls = snap.docs.map((d) => ({ id: d.id, ...d.data() })); emit(); },
           (e) => console.warn('notifs', e.code)));
         if (pn) offs.push(onSnapshot(collection(db, 'roster', pn, 'notifs'),
-          (snap) => { parts.mine = snap.docs.map((d) => ({ id: d.id, ...d.data(), mine: true })); emit(); },
+          (snap) => { parts.mine = snap.docs.filter((d) => d.id !== '_hide').map((d) => ({ id: d.id, ...d.data(), mine: true })); emit(); },
           (e) => console.warn('my notifs', e.code)));
       });
       return () => offs.forEach((f) => f());

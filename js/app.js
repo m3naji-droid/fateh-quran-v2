@@ -1605,7 +1605,12 @@ function viewStudent(app) {
   if (deep) history.replaceState(null, '', '#/student');
   if (openSubId) tab = 'history';
   const seenKey = 'notifSeen_' + me.id;
-  const unread = () => { const seen = pref.get(seenKey, ''); return notifs.filter((n) => (n.createdAt || '') > seen).length; };
+  // 🗑️ ما حذفه الطالب من تنبيهاته: يُخفى من القائمة والعدّاد فقط (ولا يؤثر في الشهادات والألقاب)
+  let NH = pref.get('notifHide_' + me.id, null) || { ids: [], before: '' };
+  store.getNotifHide(me.id).then((v) => { if (v) { NH = { ids: v.ids || [], before: v.before || '' }; pref.set('notifHide_' + me.id, NH); paintBell(); } }).catch(() => {});
+  const shown = () => { const H = new Set(NH.ids); return notifs.filter((n) => !H.has(n.id) && (n.createdAt || '') > (NH.before || '')); };
+  const saveNH = () => { pref.set('notifHide_' + me.id, NH); store.setNotifHide(me.id, NH).catch((e) => console.warn('notifHide', e.code || e.message)); };
+  const unread = () => { const seen = pref.get(seenKey, ''); return shown().filter((n) => (n.createdAt || '') > seen).length; };
   function paintBell() {
     const b = $('#stBell', app); if (!b) return;
     const n = unread();
@@ -2287,17 +2292,26 @@ function viewStudent(app) {
     // تحديث القائمة من الخادم (ردود وصلت بعد فتح الصفحة)
     store.listMyFeedback(me.id).then((L) => { myFb = L; paintFbCta(); if (!x && $('#modalBody .fb-ths, #modalBody .fb-modal') && !$('#modalBody .chat')) paintList(); }).catch(() => {});
   }
-  function openBell() {
-    const seen = pref.get(seenKey, '');
-    const L = [...notifs].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  function openBell(seen0 = null) {
+    const seen = seen0 ?? pref.get(seenKey, '');
+    const L = [...shown()].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     pref.set(seenKey, new Date().toISOString());
     paintBell();
-    openModal(`<div class="stack"><h2>التنبيهات</h2>
-      ${L.length ? `<ul class="notif-list">${L.map((n) => `<li><button type="button" class="notif-item${(n.createdAt || '') > seen ? ' new' : ''}" data-nid="${esc(n.id)}">
+    openModal(`<div class="stack"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">التنبيهات</h2>${L.length ? '<button type="button" class="btn sm ghost" id="ntAll" style="margin-inline-end:40px">🗑️ حذف الكل</button>' : ''}</div>
+      ${L.length ? `<ul class="notif-list">${L.map((n) => `<li class="notif-li"><button type="button" class="notif-del" data-ndel="${esc(n.id)}" aria-label="حذف التنبيه" title="حذف">✕</button><button type="button" class="notif-item${(n.createdAt || '') > seen ? ' new' : ''}" data-nid="${esc(n.id)}">
         <span class="notif-ico">${n.type === 'board' ? '🏆' : n.type === 'month' ? (n.win ? '🏅' : '📊') : n.type === 'season' ? (n.icon || '🏆') : n.type === 'streak' ? '🔥' : n.type === 'ann' ? '📢' : n.type === 'remind' ? '⏰' : n.type === 'retake' ? '🔁' : n.type === 'fbReply' ? '💬' : n.type === 'speechFix' ? '🎙️' : n.type === 'voice' ? '🎙️' : n.type === 'reward' ? '🎁' : n.type === 'challenge' ? '⚔️' : n.type === 'cheer' ? '💚' : n.type === 'khatma' ? '📿' : n.type === 'hero' ? '🏆' : n.type === 'late' ? '⏰' : n.type === 'grade' ? (n.score >= 8 ? '🎉' : '⭐') : n.type === 'task-edit' ? '✎' : '📖'}</span>
         <span class="notif-tx"><b>${esc((n.title || '').replace(/^(🎉|📢|⏰|🔁|🔥|👑|🏆|🏅|📊|🌟|🏁|💬|⚔️|🤝|💚|📿)\s*/u, ''))}</b><span>${esc(n.body || '')}</span><small class="muted">${esc(timeAgo(n.createdAt))}</small></span></button></li>`).join('')}</ul>`
-        : '<div class="empty">لا توجد تنبيهات خلال آخر ٣٠ يوماً.</div>'}
+        : `<div class="empty">${NH.before || NH.ids.length ? 'لا توجد تنبيهات. ستظهر هنا التنبيهات الجديدة.' : 'لا توجد تنبيهات خلال آخر ٣٠ يوماً.'}</div>`}
       ${pushState(me.id) === 'ready' ? '<p class="small muted" style="margin:0">لتصلك التنبيهات على جوالك حتى والمقرأة مغلقة، فعّلها من «الإعدادات».</p>' : ''}</div>`, (m) => {
+      $$('[data-ndel]', m).forEach((b) => (b.onclick = (e) => {
+        e.stopPropagation();
+        NH.ids = [...NH.ids.filter((x) => x !== b.dataset.ndel), b.dataset.ndel]; saveNH(); paintBell();
+        const li = b.closest('li'); li.classList.add('gone'); setTimeout(() => { li.remove(); if (!$('.notif-li', m)) openBell(seen); }, 220);
+      }));
+      const all = $('#ntAll', m); if (all) all.onclick = async () => {
+        if (!(await confirmBox('حذف كل التنبيهات من قائمتك؟ تبقى درجاتك وشهاداتك وألقابك كما هي، وتظهر لك التنبيهات الجديدة فقط.', 'حذف الكل'))) { openBell(seen); return; }
+        NH = { ids: [], before: new Date().toISOString() }; saveNH(); paintBell(); openBell(seen); toast('حُذفت التنبيهات 🗑️');
+      };
       $$('[data-nid]', m).forEach((b) => (b.onclick = () => {
         const n = notifs.find((x) => x.id === b.dataset.nid);
         closeModal();

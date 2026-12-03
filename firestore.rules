@@ -428,7 +428,9 @@ service cloud.firestore {
       // تنبيهات خاصة بالطالب (مثل وصول درجته): لا يقرؤها غيره
       match /notifs/{nid} {
         allow read: if isTeacher() || isStudent(pn);
-        allow write: if isTeacher();
+        allow write: if isTeacher()
+          // 🗑️ الطالب يحذف تنبيهات من قائمته: يكتب قائمة ما أخفاه فقط
+          || (isStudent(pn) && nid == '_hide' && request.resource.data.keys().hasOnly(['ids', 'before', 'at']) && request.resource.data.ids is list && request.resource.data.ids.size() <= 400);
       }
     }
     // استعلام المعلم عن كل الملاحظات
