@@ -1237,7 +1237,7 @@ def _first_round(t: dict, studs: list[dict], now: dt.datetime) -> list[dict]:
     counts = t.get("counts") or []
     n1 = counts[0] if counts else 7
     iso = now.strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    dl = (now + dt.timedelta(hours=int(t.get("hours") or 48))).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    dl = (now + dt.timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     out = []
     for cid in t["classIds"]:
         L = [{"pn": x["pn"], "name": x["name"], "classId": cid} for x in studs if x["classId"] == cid]
@@ -1304,7 +1304,7 @@ def run_hero_reg() -> dict | None:
             m["id"] = mid
             b.set(tref.collection("matches").document(mid), {k: v for k, v in m.items() if k != "id"})
         b.commit()
-        hours = int(t.get("hours") or 48)
+        hours = 24  # مهلة كل مباراة قبل النصف النهائي، بلا تمديد (MATCH_H في js/heroes.js)
         for m in ms:
             if m.get("bye"):
                 _student_notif(m["a"]["pn"], _rid(), {"type": "hero", "title": f"🍀 {name}: تأهلت بالقرعة", "body": "عدد المتسابقين في صفك فردي، فتأهلت مباشرة إلى الدور ٢. استعد!".translate(AR_DIGITS), "link": "./#/student", "tag": "hero-" + tref.id})

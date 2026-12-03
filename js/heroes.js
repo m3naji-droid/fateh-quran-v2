@@ -5,6 +5,7 @@ import { ayahCount, surahName, toArabicDigits as ar } from './quran.js';
 
 export const TIE_GAP = 1;            // فرق أقل من ١٪ = تعادل
 export const LIVE_MIN = 10;          // نافذة النصف والنهائي بالدقائق
+export const MATCH_H = 24;           // مهلة كل مباراة قبل النصف النهائي بالساعات، بلا تمديد
 export const AI_PENALTY = 0.5;       // خصم كل ملاحظة تجويد آلية في النصف والنهائي
 export const AI_MAX = 15;            // أقصى خصم
 export const PTS = { classWin: 3, interWin: 5, classChamp: 5, third: 5, runnerUp: 8, champ: 15 };
@@ -94,7 +95,7 @@ function pairUp(L, { t, round, stage, classId, now, byes, live = false, used = n
     out.push({ id: rid(), round, stage, classId, slot: 999, a: pick, b: null, bye: true, done: true, winner: pick.pn, ...passageFor(t, round, kind, pick, null, null), createdAt: now.toISOString() });
   }
   for (let i = 0; i < list.length; i += 2) {
-    out.push({ id: rid(), round, stage, classId, slot: i / 2, a: list[i], b: list[i + 1], ...passageFor(t, round, kind, list[i], list[i + 1], used), live, ...sp, startAt: null, deadline: live ? null : new Date(now.getTime() + (t.hours || 48) * 3600e3).toISOString(), ra: null, rb: null, tb: 0, hist: [], done: false, createdAt: now.toISOString() });
+    out.push({ id: rid(), round, stage, classId, slot: i / 2, a: list[i], b: list[i + 1], ...passageFor(t, round, kind, list[i], list[i + 1], used), live, ...sp, startAt: null, deadline: live ? null : new Date(now.getTime() + MATCH_H * 3600e3).toISOString(), ra: null, rb: null, tb: 0, hist: [], done: false, createdAt: now.toISOString() });
   }
   return out;
 }
@@ -109,6 +110,11 @@ export function advance(t, matches, now = new Date()) {
   const ms = now.getTime();
   const cur = Math.max(0, ...matches.map((m) => m.round));
   const roundM = matches.filter((m) => m.round === cur);
+  // ٠) مهلة كل مباراة ٢٤ ساعة من بدايتها (تُقصَّر مباريات البطولات التي بدأت بمهلة أطول، وتبقى الجولات الفاصلة ومن مُدِّد له سابقاً)
+  roundM.filter((m) => !m.done && !m.live && !m.bye && !m.tb && !m.ext && m.deadline && m.createdAt).forEach((m) => {
+    const cap = new Date(m.createdAt).getTime() + MATCH_H * 3600e3;
+    if (new Date(m.deadline).getTime() > cap + 60e3) { m.deadline = new Date(cap).toISOString(); res.updates.push({ id: m.id, patch: { deadline: m.deadline } }); }
+  });
   // ١) حسم المباريات
   roundM.filter((m) => !m.done).forEach((m) => {
     const w = matchWinner(m, ms);
@@ -119,10 +125,8 @@ export function advance(t, matches, now = new Date()) {
       return;
     }
     const end = m.live ? (m.startAt ? new Date(m.startAt).getTime() + (LIVE_MIN + 2) * 60e3 : Infinity) : new Date(m.deadline).getTime();
-    if (ms > end && !m.ra && !m.rb) {
-      if (!m.ext && !m.live) { res.updates.push({ id: m.id, patch: { ext: true, deadline: new Date(ms + 24 * 3600e3).toISOString() } }); res.events.push({ type: 'ext', m }); }
-      else { const w2 = Math.random() < 0.5 ? m.a.pn : m.b.pn; res.updates.push({ id: m.id, patch: { done: true, winner: w2, draw: true } }); m.done = true; m.winner = w2; }
-    }
+    // لم يسلّم أي منهما في المهلة: قرعة مباشرة بلا تمديد
+    if (ms > end && !m.ra && !m.rb) { const w2 = Math.random() < 0.5 ? m.a.pn : m.b.pn; res.updates.push({ id: m.id, patch: { done: true, winner: w2, draw: true } }); m.done = true; m.winner = w2; }
   });
   if (!roundM.length || roundM.some((m) => !m.done)) return res;
   // ٢) الدور التالي

@@ -13,7 +13,7 @@ import { mountCheer, cheerCfg, cleanCfg, setCfgCache, splitEmojis, CHEER_MAX, PH
 import { mountAyahOfDay } from './ayahday.js';
 import { mountIqraStudent, mountIqraTeacher, iqraCfg, iqraBonus, IQ_DEFAULT } from './iqra.js';
 import { openClassroom } from './classroom.js';
-import { LIVE_MIN, AI_PENALTY, AI_MAX, PTS as HPTS, matchWinner, sideOf, tiebreak, rangeText as hRange, firstRound, advance as heroAdvance, heroBonus, stageLabel, bracketHtml, usedBy as heroUsed, kindLabel } from './heroes.js';
+import { LIVE_MIN, MATCH_H, AI_PENALTY, AI_MAX, PTS as HPTS, matchWinner, sideOf, tiebreak, rangeText as hRange, firstRound, advance as heroAdvance, heroBonus, stageLabel, bracketHtml, usedBy as heroUsed, kindLabel } from './heroes.js';
 import { taskFor, taskStudents, targetLabel, buildTarget, tClasses, tStudents, taskEnd, taskStarted, taskClosed, riyadhDate, toLocalInput } from './targets.js';
 import { TEMPLATES, seasonStatus, activeSeason, seasonRange, seasonExtra, seasonBarHtml, seasonBoardHtml, daysLeftText, fmtDay, todayStr } from './season.js';
 import { PRESETS, KH_PTS, normSegs, khTotal, khDone, khActive, khForClass, newKeys, nextGap, contributors, khBonus, khLabel, daysLeft, detailHtml as khDetailHtml, groupCertificate } from './khatma.js';
@@ -5687,7 +5687,7 @@ function viewTeacher(app) {
         await push(me1.pn, m.live
           ? (m.third ? { mid: m.id, title: `🥉 ${x.name}: مباراة المركز الثالث`, body: `تنافس ${op.name} مباشرة على المركز الثالث في ${hRange(m)}. سيحدد المعلم موعدها ويصلك إشعار.` }
             : { mid: m.id, title: `🔥 تأهلت إلى ${m.kind ? kindLabel(m) : r.creates.filter((y) => !y.bye).length === 1 ? 'النهائي' : 'نصف النهائي'} في ${x.name}!`, body: `مباراتك المباشرة ضد ${op.name} في ${hRange(m)}. سيحدد المعلم موعدها ويصلك إشعار.` })
-          : { mid: m.id, title: `⚔️ ${x.name}: الدور ${ar(m.round)}`, body: `مباراتك ضد ${op.name} في ${hRange(m)}. سلّم تلاوتك خلال ${ar(x.hours || 48)} ساعة.` });
+          : { mid: m.id, title: `⚔️ ${x.name}: الدور ${ar(m.round)}`, body: `مباراتك ضد ${op.name} في ${hRange(m)}. سلّم تلاوتك خلال ${ar(MATCH_H)} ساعة، وإن لم يسلّم أي منكما تُحسم بالقرعة.` });
       }
     }
     for (const m of r.creates.filter((y) => y.bye && !y.wait)) await push(m.a.pn, { title: `🍀 ${x.name}: تأهلت بالقرعة`, body: `عدد المتسابقين فردي، فتأهلت مباشرة إلى الدور ${ar(m.round + 1)}. استعد!` });
@@ -5748,7 +5748,7 @@ function viewTeacher(app) {
         <label class="chip-ck"><input type="radio" name="hrWho" value="all"> 👥 كل طلاب الصفوف المختارة، والقرعة الآن</label></div>
       <label class="field" id="hrCloseF">آخر موعد للتسجيل (تُجرى القرعة عنده)<input type="datetime-local" id="hrClose"></label>
       <div class="field">الصفوف المشاركة<div class="row" style="gap:6px;flex-wrap:wrap">${cls.map((c) => `<label class="chip-ck"><input type="checkbox" value="${esc(c.id)}" checked> ${esc(c.name)} <small class="muted">(${ar(D.students.filter((x) => x.classId === c.id).length)})</small></label>`).join('')}</div></div>
-      <label class="field">مهلة كل دور قبل النصف النهائي<select id="hrH"><option value="24">٢٤ ساعة</option><option value="48" selected>٤٨ ساعة</option><option value="72">٧٢ ساعة</option></select></label>
+      <div class="small muted">⏱️ مهلة كل مباراة قبل النصف النهائي ٢٤ ساعة بلا تمديد: من سلّم وحده فاز، وإن لم يسلّم أحد فقرعة.</div>
       <div class="field">سور البطولة <span class="small muted">(يختار البرنامج منها مقطعاً لكل متنافسَين)</span>
         <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" type="button" data-pr="78-114">جزء عمّ</button><button class="btn sm" type="button" data-pr="67-77">جزء تبارك</button><button class="btn sm" type="button" data-pr="58-66">جزء قد سمع</button><button class="btn sm ghost" type="button" data-pr="none">مسح</button></div>
         <div id="hrPool" class="hr-pool">${getSurahs().map((x, i) => `<label class="chip-ck"><input type="checkbox" value="${i + 1}"${HERO_SURAHS.includes(i + 1) ? ' checked' : ''}> ${ar(i + 1)}. ${esc(x.name)} <small class="muted">(${ar(x.ayahs)})</small></label>`).join('')}</div></div>
@@ -5786,7 +5786,7 @@ function viewTeacher(app) {
         const P = pool(); if (!P.length) return toast('اختر سورة واحدة على الأقل للبطولة.');
         const num = (k) => Math.max(1, Math.min(60, Math.round(+$(`input[data-n="${k}"]`, m)?.value || 0) || 1));
         btn.disabled = true;
-        const x = { mode: $('#hrMode', m).value === 'recite' ? 'recite' : 'hifz', name: $('#hrName', m).value.trim() || 'الأبطال', status: 'running', stage: 'class', classIds: ids, hours: +$('#hrH', m).value, pool: P, counts: $$('#hrRounds input[data-n^="r"]', m).map((i) => num(i.dataset.n)), semiN: num('semi'), thirdN: num('third'), finalN: num('final'), classChamps: {}, createdAt: new Date().toISOString() };
+        const x = { mode: $('#hrMode', m).value === 'recite' ? 'recite' : 'hifz', name: $('#hrName', m).value.trim() || 'الأبطال', status: 'running', stage: 'class', classIds: ids, hours: MATCH_H, pool: P, counts: $$('#hrRounds input[data-n^="r"]', m).map((i) => num(i.dataset.n)), semiN: num('semi'), thirdN: num('third'), finalN: num('final'), classChamps: {}, createdAt: new Date().toISOString() };
         if (who() === 'reg') {
           const t = new Date($('#hrClose', m).value || 0).getTime();
           if (!t || t < Date.now() + 5 * 60e3) { btn.disabled = false; return toast('اختر موعداً قادماً لإغلاق التسجيل.'); }
