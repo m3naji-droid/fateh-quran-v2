@@ -67,6 +67,15 @@ export function matchWinner(m, now = Date.now()) {
   if (now > end) { if (ra && !rb) return m.a.pn; if (rb && !ra) return m.b.pn; }
   return null;
 }
+/** ما ينتظره الدور الحالي قبل أن يبدأ الدور التالي: [{ m, why: 'pend'|'tb'|'ext'|'open'|'live', who: [أسماء من لم يسلّم], until }] */
+export function waitingOn(matches, now = Date.now()) {
+  const cur = Math.max(0, ...matches.map((m) => m.round));
+  return matches.filter((m) => m.round === cur && !m.done && !m.bye).map((m) => {
+    const who = [m.ra ? null : m.a?.name, m.rb ? null : m.b?.name].filter(Boolean);
+    const why = m.ra?.pend || m.rb?.pend ? 'pend' : m.live ? 'live' : m.tb ? 'tb' : m.ext ? 'ext' : 'open';
+    return { m, why, who, until: m.live ? m.startAt : m.deadline, over: !m.live && m.deadline && new Date(m.deadline).getTime() < now };
+  });
+}
 export const sideOf = (m, pn) => (m.a?.pn === pn ? 'a' : m.b?.pn === pn ? 'b' : null);
 
 /** المباريات الأولى: كل صف على حدة، أزواج بالقرعة، والفرد يتأهل بالقرعة */

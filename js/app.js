@@ -13,7 +13,7 @@ import { mountCheer, cheerCfg, cleanCfg, setCfgCache, splitEmojis, CHEER_MAX, PH
 import { mountAyahOfDay } from './ayahday.js';
 import { mountIqraStudent, mountIqraTeacher, iqraCfg, iqraBonus, IQ_DEFAULT } from './iqra.js';
 import { openClassroom } from './classroom.js';
-import { LIVE_MIN, MATCH_H, AI_PENALTY, AI_MAX, PTS as HPTS, matchWinner, sideOf, tiebreak, rangeText as hRange, firstRound, advance as heroAdvance, heroBonus, stageLabel, bracketHtml, usedBy as heroUsed, kindLabel } from './heroes.js';
+import { LIVE_MIN, MATCH_H, waitingOn as heroWaiting, AI_PENALTY, AI_MAX, PTS as HPTS, matchWinner, sideOf, tiebreak, rangeText as hRange, firstRound, advance as heroAdvance, heroBonus, stageLabel, bracketHtml, usedBy as heroUsed, kindLabel } from './heroes.js';
 import { taskFor, taskStudents, targetLabel, buildTarget, tClasses, tStudents, taskEnd, taskStarted, taskClosed, riyadhDate, toLocalInput } from './targets.js';
 import { TEMPLATES, seasonStatus, activeSeason, seasonRange, seasonExtra, seasonBarHtml, seasonBoardHtml, daysLeftText, fmtDay, todayStr } from './season.js';
 import { PRESETS, KH_PTS, normSegs, khTotal, khDone, khActive, khForClass, newKeys, nextGap, contributors, khBonus, khLabel, daysLeft, detailHtml as khDetailHtml, groupCertificate } from './khatma.js';
@@ -5724,7 +5724,9 @@ function viewTeacher(app) {
       ${regAdminHtml()}
       <p class="small muted" style="margin:0">يتنافس كل طالبين من الصف نفسه، والفائز يستمر حتى يبقى بطل لكل صف، ثم قرعة بين أبطال الصفوف حتى بطل الأبطال. التقييم آلي بدقة الكلمات فقط ولا يتدخل المعلم. يختار البرنامج لكل متنافسَين مقطعاً من السور التي تحددها بعدد الآيات الذي تحدده لكل دور. النصف والنهائي ومباراة المركز الثالث مباشرة (${ar(LIVE_MIN)} دقائق) بمقطع مفاجئ وتحليل تجويد آلي إلزامي.</p>
       ${L.length ? `<ul class="kh-list">${L.slice(0, 6).map((x) => { const ms = D.hMatches?.[x.id] || [], need = ms.filter((m) => m.live && !m.done && !m.startAt).length;
-        return `<li><div><b>${esc(x.name)}</b><span class="small muted">${esc(stageLabel(x, ms))}${x.champion ? ` · البطل: ${esc(x.champion.name)}` : ''}</span>${need ? `<span class="pill warn">📅 ${need === 1 ? 'مباراة مباشرة تنتظر موعداً' : `${ar(need)} مباريات مباشرة تنتظر مواعيدها`}</span>` : ''}</div>
+        const wt = x.status === 'running' ? heroWaiting(ms) : [], WHY = { pend: '🎧 تسجيل بانتظار تقييمك (من تبويب التحديات والمسابقات)', tb: '⚖️ جولة فاصلة بعد التعادل', ext: '⏳ تمديد سابق', open: '⏱️ لم يسلّم', live: '📺 مباراة مباشرة' };
+        const wHtml = wt.length ? `<details class="hr-wait"><summary>⏳ الدور التالي ينتظر ${wt.length === 1 ? 'مباراة واحدة' : wt.length === 2 ? 'مباراتين' : `${ar(wt.length)} مباريات`}</summary>${wt.map((w) => `<div class="small">• ${esc(w.m.a?.name || '')} × ${esc(w.m.b?.name || '')}: ${WHY[w.why]}${w.why === 'open' || w.why === 'tb' || w.why === 'ext' ? `${w.who.length ? ` (${w.who.map(esc).join(' و')})` : ''}، ${w.over ? 'انتهت المهلة وتُحسم الآن' : `حتى ${ar(new Date(w.until).toLocaleString('ar', { weekday: 'long', hour: 'numeric', minute: '2-digit' }))}`}` : ''}</div>`).join('')}</details>` : '';
+        return `<li><div><b>${esc(x.name)}</b><span class="small muted">${esc(stageLabel(x, ms))}${x.champion ? ` · البطل: ${esc(x.champion.name)}` : ''}</span>${wHtml}${need ? `<span class="pill warn">📅 ${need === 1 ? 'مباراة مباشرة تنتظر موعداً' : `${ar(need)} مباريات مباشرة تنتظر مواعيدها`}</span>` : ''}</div>
         <div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn sm${need ? ' gold' : ''}" type="button" data-hrv="${esc(x.id)}">إدارة</button>${x.status === 'done' ? `<button class="btn sm gold" type="button" data-hrc="${esc(x.id)}">🏅 الشهادات</button>` : ''}<button class="btn sm danger" type="button" data-hrd="${esc(x.id)}">حذف</button></div></li>`; }).join('')}</ul>` : ''}`;
     $('#hrNew', host) && ($('#hrNew', host).onclick = newTourney);
     wireRegAdmin(host);
