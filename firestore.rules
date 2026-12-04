@@ -121,7 +121,7 @@ service cloud.firestore {
       allow read: if isTeacher() || (signedIn() && resource.data.uid == request.auth.uid);
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid && isStudent(request.resource.data.pn)
         && request.resource.data.status == 'active'
-        && request.resource.data.keys().hasOnly(['pn', 'name', 'classId', 'kind', 'surah', 'juz', 'total', 'days', 'start', 'status', 'n', 'got', 'byDay', 'uid', 'at']);
+        && request.resource.data.keys().hasOnly(['pn', 'name', 'classId', 'type', 'kind', 'surah', 'juz', 'total', 'days', 'start', 'status', 'n', 'got', 'byDay', 'uid', 'at']);
       allow update: if isTeacher()
         || (signedIn() && resource.data.uid == request.auth.uid && resource.data.status == 'active'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['n', 'got', 'byDay', 'status', 'doneAt'])

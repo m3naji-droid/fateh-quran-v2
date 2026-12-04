@@ -1,5 +1,5 @@
 // 🎯 الأهداف الشخصية و🤝 رفيق الحفظ: المنطق المشترك بين الطالب والمعلم
-import { getSurahs, surahName, ayahCount, ayahWords, toArabicDigits as ar } from './quran.js';
+import { surahName, ayahCount, toArabicDigits as ar } from './quran.js';
 
 /* ------------------------------------------------ الأجزاء */
 // بداية كل جزء [سورة، آية] (المصحف العثماني)
@@ -13,32 +13,27 @@ export function juzSegs(j) {
   }
   return out;
 }
+export const isReview = (g) => g.type === 'review';
 export const goalSegs = (g) => (g.kind === 'juz' ? juzSegs(g.juz) : [{ s: g.surah, from: 1, to: ayahCount(g.surah) }]);
 export const segAyat = (segs) => segs.reduce((n, x) => n + x.to - x.from + 1, 0);
-export const goalTitle = (g) => (g.kind === 'juz' ? `الجزء ${ar(g.juz)}${g.juz === 30 ? ' (جزء عمّ)' : g.juz === 29 ? ' (جزء تبارك)' : ''}` : `سورة ${surahName(g.surah)}`);
-const words = (segs) => segs.reduce((n, x) => { for (let a = x.from; a <= x.to; a++) n += ayahWords(x.s, a).length; return n; }, 0);
-let JW = 0;
-/** متوسط كلمات الجزء (لمكافأة السور الطويلة بقدر أجزائها) */
-const juzWords = () => JW || (JW = Math.round(words(Array.from({ length: 114 }, (_, i) => ({ s: i + 1, from: 1, to: ayahCount(i + 1) }))) / 30) || 2600);
+export const goalTitle = (g) => (isReview(g) ? 'مراجعة ' : '') + (g.kind === 'juz' ? `الجزء ${ar(g.juz)}${g.juz === 30 ? ' (جزء عمّ)' : g.juz === 29 ? ' (جزء تبارك)' : ''}` : `سورة ${surahName(g.surah)}`);
 
 /* ------------------------------------------------ المكافآت */
-export const GOALS_DEFAULT = { mode: 'none', pns: [], classes: [], rw: { short: { c: 100, p: 10 }, surah: { c: 200, p: 20 }, juz: { c: 4000, p: 400 } }, maxActive: 2, pace: 40, needOk: false };
-export const goalsCfg = (c) => ({ ...GOALS_DEFAULT, ...(c || {}), rw: { ...GOALS_DEFAULT.rw, ...(c?.rw || {}) } });
-/**
- * سورة ٤٠ آية فأقل: «قصيرة». أطول من ٤٠ آية: «سورة». جزء كامل: «جزء».
- * والسورة التي بطول جزء فأكثر (كالبقرة): مكافأة الجزء مضروبة في عدد أجزائها.
- */
+// مكافأة الحفظ: أقل من ٢٠ آية (t1)، ومن ٢٠ إلى ٣٩ (t2)، و٤٠ آية فأكثر بالنسبة والتناسب: لكل ٤٠ آية (per40)، والجزء كذلك بعدد آياته.
+// والمراجعة نسبة من مكافأة الحفظ (review)، وتتكرر للسورة نفسها بعد reviewGap يوماً.
+export const GOALS_DEFAULT = { mode: 'none', pns: [], classes: [], rw: { t1: { c: 150, p: 5 }, t2: { c: 350, p: 10 }, per40: { c: 450, p: 15 } }, review: 0.5, maxActive: 2, pace: 40, reviewPace: 80, reviewGap: 30, needOk: false };
+export const goalsCfg = (c) => { const x = { ...GOALS_DEFAULT, ...(c || {}) }; x.rw = c?.rw?.t1 ? { ...GOALS_DEFAULT.rw, ...c.rw } : { ...GOALS_DEFAULT.rw }; return x; };
 export function rewardFor(g, cfg) {
-  const R = goalsCfg(cfg).rw, segs = goalSegs(g);
-  if (g.kind === 'juz') return { c: R.juz.c, p: R.juz.p, tier: 'juz' };
-  const n = segAyat(segs);
-  if (n <= 40) return { c: R.short.c, p: R.short.p, tier: 'short' };
-  const k = words(segs) / juzWords();
-  if (k >= 1) return { c: Math.round((R.juz.c * k) / 100) * 100, p: Math.round((R.juz.p * k) / 10) * 10, tier: 'long', k };
-  return { c: R.surah.c, p: R.surah.p, tier: 'surah' };
+  const C = goalsCfg(cfg), R = C.rw, n = segAyat(goalSegs(g));
+  let c, p, tier;
+  if (n < 20) ({ c, p } = R.t1), (tier = 't1');
+  else if (n < 40) ({ c, p } = R.t2), (tier = 't2');
+  else { c = (R.per40.c * n) / 40; p = (R.per40.p * n) / 40; tier = 'per40'; }
+  const k = isReview(g) ? C.review : 1;
+  return { c: Math.round((c * k) / 5) * 5, p: Math.round(p * k), tier, n };
 }
-/** أقل عدد أيام مسموح (سرعة ٤٠ آية يومياً على الأكثر)، وحدّ ما يُحتسب في اليوم الواحد */
-export const minDays = (n, cfg) => Math.max(1, Math.ceil(n / (goalsCfg(cfg).pace || 40)));
+/** أقل عدد أيام مسموح (أسرع وتيرة: ٤٠ آية يومياً للحفظ، و٨٠ للمراجعة) */
+export const minDays = (n, cfg, review = false) => { const C = goalsCfg(cfg); return Math.max(1, Math.ceil(n / ((review ? C.reviewPace : C.pace) || 40))); };
 export const dayCap = (g) => Math.max(20, 2 * Math.ceil(g.total / Math.max(1, g.days)));
 
 /* ------------------------------------------------ التقدم */
@@ -95,7 +90,7 @@ export const ST_TXT = { done: ['🏆 بلغته', 'ok'], ahead: ['متقدم �
 /* ------------------------------------------------ 🤝 رفيق الحفظ */
 export const BUDDY_DEFAULT = { mode: 'none', pns: [], classes: [], pair: 'near', sameClass: true, ayat: 80, days: 5, coins: 30 };
 export const buddyCfg = (c) => ({ ...BUDDY_DEFAULT, ...(c || {}) });
-export const PAIR_MODES = [['near', '⚖️ مستويات متقاربة', 'يتنافسان بعدل (حسب الهمّة والشرف)'], ['mentor', '🧑‍🏫 قوي مع من يحتاج دعماً', 'الأقوى يعين رفيقه'], ['random', '🎲 عشوائي', 'يتعارف الطلاب ويتغير الرفيق'], ['manual', '✋ يدوي', 'تختار أنت الثنائيات']];
+export const PAIR_MODES = [['near', '⚖️ مستويات متقاربة', 'يتنافسان بعدل (حسب الهمّة والشرف)'], ['mentor', '🧑‍🏫 قوي مع من يحتاج دعماً', 'المعين يأخذ مكافأته ونصف مكافأة رفيقه'], ['random', '🎲 عشوائي', 'يتعارف الطلاب ويتغير الرفيق'], ['manual', '✋ يدوي', 'تختار أنت الثنائيات']];
 export const BUDDY_MSGS = { cheer: '👏 ما شاء الله عليك!', nudge: '🔔 لا تنسَ وِردك اليوم 😊', go: '💪 هيا نكمل الهدف!', thx: '🤍 جزاك الله خيراً', top: '🔥 قاربنا على الهدف!' };
 /** مفتاح الأسبوع: تاريخ الأحد (بتوقيت الرياض) */
 export const weekKey = (fromIso) => new Date(Date.parse(fromIso) + 3 * 3600e3).toISOString().slice(0, 10);
