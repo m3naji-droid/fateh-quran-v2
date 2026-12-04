@@ -55,7 +55,7 @@ function voiceWk(v) {
 /* ---- إعلانات غنية: ألبوم صور، ورسالة صوتية، وزر ينقل الطالب ---- */
 /* أقسام المعلم: [المفتاح، الاسم، الرمز، رئيسي في شريط الجوال] */
 const TNAV = [['home', 'لوحة اليوم', '🏠', 1], ['subs', 'الواجبات والتسليم', '📥', 1], ['watch', 'المتابعة', '👀', 1], ['honor', 'لوحة الشرف', '🏆', 1],
-  ['comp', 'التحديات والمسابقات', '⚔️'], ['shop', 'المتجر والمكافآت', '🛍️'], ['qasr', 'أرض المقرأة', '🏰'], ['waqf', 'وقف المقرأة', '🕌'], ['car', 'وضع السيارة', '🚗'], ['mihrab', 'المحراب', '🎧'],
+  ['comp', 'التحديات والمسابقات', '⚔️'], ['shop', 'المتجر والمكافآت', '🛍️'], ['qasr', 'أرض المقرأة', '🏰'], ['waqf', 'وقف المقرأة', '🕌'], ['car', 'وضع السيارة', '🚗'], ['mihrab', 'المحراب', '🎧'], ['goals', 'الأهداف والرفيق', '🎯'],
   ['ann', 'الإعلانات', '📢'], ['fb', 'رأيك يهمنا', '💬'], ['reports', 'التقارير', '📊'], ['settings', 'الإعدادات', '⚙️']];
 /* أقسام «الواجبات والتسليم» الداخلية: [المفتاح، الاسم، الرمز] */
 const TSUB = [['subs', 'التسليمات', '📥'], ['tasks', 'الواجبات', '📝'], ['people', 'الصفوف والطلاب', '👥'], ['errors', 'الأخطاء والدرجات', '🎯'], ['iqra', 'اقرأ وارتقِ', '📖'], ['play', 'العب وتعلّم', '🎮']];
@@ -2231,6 +2231,7 @@ function viewStudent(app) {
       const p = await loadProgress();
       const keys = mergeAttempt(p, sub);
       if (keys.length) await store.saveProgress(me.id, Object.fromEntries(keys.map((k) => [k, p[k]])));
+      if (keys.length) goalsAfter(p);
     } catch (e) { console.warn('progress', e); }
   }
   async function drawMushaf(body) {
@@ -2369,7 +2370,8 @@ function viewStudent(app) {
     setTimeout(checkPopAnn, 1600);
     setTimeout(() => flushHimma().then(recoverHimma), 2000); // نقاط معلّقة من جلسة سابقة، ثم استرجاع ما ضاع
     loadLimits().then(() => paintHmBar()).catch(() => {});
-    try { store.watchMyHimmaAll?.(me.id, (L) => { HMS = Object.fromEntries(L.map((h) => [h.d, h.hp || 0])); paintHmBar(); }); } catch {}
+    try { store.watchMyHimmaAll?.(me.id, (L) => { HMS = Object.fromEntries(L.map((h) => [h.d, h.hp || 0])); HMD = L; paintHmBar(); buddySync(); }); } catch {}
+    loadGB();
     FX.kind = RW.look?.x || '';
     if (RW.look) setLook(me.id, RW.look);
     draw();
@@ -2503,6 +2505,7 @@ function viewStudent(app) {
         <div class="kpi" id="kpiStreak" title="تُحسب الأيام التي سمّعت فيها واجباً أو تدرّبت دقيقة فأكثر"><b>🔥 ${ar(streak)}</b><span>أيام متتالية</span></div>
       </div>
       <div class="feat f5" id="featT"></div>
+      <div class="gb-host" id="gbHost"></div>
       ${RW ? (() => { const nAch = Object.values(RW.ach || {}).filter(Boolean).length, nOwn = (RW.owned || []).length; return `<button type="button" class="rw-kpi${tab === 'rewards' ? ' on' : ''}" id="rwKpi">
         <span class="rw-kpi-ic" aria-hidden="true">🏅</span><span class="rw-kpi-tx"><b>خزانتي</b><small>${nAch ? `${ar(nAch)} ${nAch === 1 ? 'وسام' : 'أوسمة'}` : 'لا أوسمة بعد'} · ${nOwn ? `${ar(nOwn)} من المتجر` : 'المتجر بانتظارك 🛍️'}</small></span>
         <span class="rw-kpi-c">🪙 ${ar(myCoins())}</span><span class="rw-kpi-go" aria-hidden="true">←</span></button>`; })() : ''}
@@ -2517,7 +2520,7 @@ function viewStudent(app) {
     paintFbCta();
     $('#stOut', app).onclick = async () => { await disablePush().catch(() => {}); offNotifs?.(); await store.signOut(); session.set(null); render(); };
     $('#stBell', app).onclick = openBell;
-    paintBell(); paintAnnBar(); paintChBar(); paintKhBar(); paintSeason(); paintHeroBar(); paintBoost(); paintRegBar(); paintFeat();
+    paintBell(); paintAnnBar(); paintChBar(); paintKhBar(); paintSeason(); paintHeroBar(); paintBoost(); paintRegBar(); paintFeat(); paintGB();
     if (tab === 'tasks') mountAyahOfDay($('#aodStu', app), { compact: true });
     if (tab === 'tasks') {
       mountIssueTile($('#spTileW', app), { me, cls, store, openModal, closeModal, toast });
@@ -3012,6 +3015,165 @@ function viewStudent(app) {
     pref.set(carKey(), [{ s: m.s, a: m.a, w: m.w || o?.w || '', n: (o?.n || 0) + 1, t: Date.now() }, ...L.filter((x) => x !== o)].slice(0, 60));
   }
   const carHit = ({ s: s0, a }) => { const L = pref.get(carKey(), []); if (L.some((x) => x.s === s0 && x.a === a)) pref.set(carKey(), L.filter((x) => !(x.s === s0 && x.a === a))); };
+  /* --- 🎯 الأهداف الشخصية و🤝 رفيق الحفظ --- */
+  let GM = null, GL = [], GCFG = null, BCFG = null, BUD = null, BPROG = {}, HMD = [];
+  const wkNow = () => new Date(Date.parse(weekRange(0).from) + 3 * 3600e3).toISOString().slice(0, 10);
+  const myPair = () => (BUD?.wk === wkNow() ? (BUD.pairs || []).find((p) => p.includes(me.id)) : null);
+  const mates = () => (myPair() || []).filter((x) => x !== me.id);
+  const nameOf = (pn) => BUD?.names?.[pn] || pn;
+  async function loadGB() {
+    try {
+      GM = await import('./goals.js');
+      const [gc, bc, bd] = await Promise.all([store.getGoalsCfg().catch(() => null), store.getBuddyCfg().catch(() => null), store.getBuddies().catch(() => null)]);
+      GCFG = GM.goalsCfg(gc); BCFG = GM.buddyCfg(bc); BUD = bd;
+      FEAT.goals = carVisible(GCFG, me.id, me.classId);
+      FEAT.buddy = carVisible(BCFG, me.id, me.classId) && !!myPair();
+      if (FEAT.goals) { GL = (await store.listMyGoals(me.id).catch(() => [])) || []; loadProgress().then((p) => goalsAfter(p)).catch(() => {}); }
+      if (FEAT.buddy) { await loadBuddyProg(); buddySync(); buddyIntro(); }
+      paintGB();
+    } catch (e) { console.warn('goals', e); }
+  }
+  async function loadBuddyProg() {
+    const wk = wkNow();
+    const L = await Promise.all((myPair() || []).map((pn) => store.getBuddyProg(wk, pn).catch(() => null)));
+    (myPair() || []).forEach((pn, i) => { BPROG[pn] = L[i] || { pn, wk, ayat: 0, days: [], out: [] }; });
+  }
+  /** تقدّمي هذا الأسبوع من همّتي: الآيات المتقنة وأيام التدريب */
+  function buddySync() {
+    if (!FEAT.buddy || !GM || !HMD) return;
+    const wk = wkNow(), D7 = new Set(GM.weekDays(wk));
+    const W = HMD.filter((h) => D7.has(h.d));
+    const ayat = W.reduce((n, h) => n + (h.ha || 0), 0), days = W.filter((h) => (h.hp || 0) > 0 || (h.hs || 0) >= 60).map((h) => h.d).sort();
+    const cur = BPROG[me.id] || { out: [] };
+    if (cur.ayat === ayat && (cur.days || []).join() === days.join()) return;
+    BPROG[me.id] = { ...cur, ayat, days };
+    store.setBuddyProg(wk, me.id, { ayat, days, out: cur.out || [] }).catch((e) => console.warn('buddy', e.code || e.message));
+    paintGB();
+  }
+  function buddyIntro() {
+    const k = 'budSeen_' + me.id + '_' + wkNow(); if (pref.get(k, false)) return;
+    pref.set(k, true);
+    const C = BCFG, M = mates();
+    whenModalFree(() => openModal(`<div class="stack bud-intro"><div class="small">رفيقك في الحفظ هذا الأسبوع</div>
+      <div class="bud-pair"><span class="bud-av">🧑</span><span style="font-size:30px">🤝</span>${M.map(() => '<span class="bud-av">👦</span>').join('')}</div>
+      <h2 style="margin:0">${M.map((pn) => esc(nameOf(pn))).join(' و')}</h2>
+      <div class="bud-goal">هدفكما المشترك: <b>${ar(Math.round(C.ayat * (M.length + 1) / 2))} آية متقنة معاً</b><br>وأن يتدرّب كل منكما ${GM.daysTxt(C.days)}</div>
+      <div class="small">إن بلغتماه: 🪙 ${ar(C.coins)} عملة لكل منكما، وشارة «رفيقان» 🤝</div>
+      <button class="btn gold" type="button" data-close>يلا نبدأ! 💪</button></div>`));
+  }
+  function paintGB() {
+    const h = $('#gbHost', app); if (!h || !GM) return;
+    if (tab !== 'tasks') { h.innerHTML = ''; return; }
+    let html = '';
+    if (FEAT.goals) {
+      const act = GL.filter((g) => g.status === 'active'), recent = GL.filter((g) => g.status === 'done' && Date.now() - Date.parse(g.doneAt || 0) < 3 * 864e5);
+      html += `<div class="card gl-card"><div class="row" style="justify-content:space-between"><b>🎯 أهدافي</b>${act.length < GCFG.maxActive ? '<button class="btn sm" type="button" id="glNew">＋ هدف جديد</button>' : ''}</div>
+        ${!act.length && !recent.length ? '<p class="small muted" style="margin:6px 0 0">ضع لنفسك هدفاً: سورة أو جزءاً، وحدد الأيام، ويحسب لك الموقع وِرد كل يوم ومكافأتك.</p>' : ''}
+        ${[...act, ...recent].map((g) => { const S = GM.goalState(g), [t, c] = GM.ST_TXT[S.st], pc = Math.round(S.pct * 100), rw = GM.rewardFor(g, GCFG);
+          return `<div class="gl-item"><div class="gl-ring" style="--p:${pc}"><b>${ar(pc)}٪</b></div><div class="gl-tx"><b>${esc(GM.goalTitle(g))}</b><span class="pill ${c}">${t}</span>
+            <small>${ar(S.n)} من ${ar(g.total)} آية${g.status === 'done' ? (g.paid ? ' · 🎁 وصلت مكافأتك' : ' · 🎁 مكافأتك في الطريق') : ` · ${S.left ? `بقي ${GM.daysTxt(S.left)}، ${ar(S.need)} آية يومياً` : 'انتهى موعده، وأكمل لتأخذ مكافأتك'}`}</small>
+            <small>🎁 🪙 ${ar(rw.c)} و⭐ ${ar(rw.p)} شرف</small>
+            ${g.status === 'active' && S.todo ? `<div class="gl-today">📖 وِرد اليوم: <b>${esc(rangeLabel(S.todo.surah, S.todo.from, S.todo.to))}</b><button class="btn sm primary" type="button" data-glgo="${esc(g.id)}">ابدأ</button></div>` : ''}</div>
+            ${g.status === 'active' ? `<button class="gl-x" type="button" data-glx="${esc(g.id)}" aria-label="إلغاء الهدف">⋯</button>` : ''}</div>`; }).join('')}</div>`;
+    }
+    if (FEAT.buddy) {
+      const M = mates(), C = BCFG, all = myPair(), pr = (pn) => BPROG[pn] || { ayat: 0, days: [] };
+      const R = GM.pairResult(all, Object.fromEntries(all.map((pn) => [pn, pr(pn)])), C), days = GM.weekDays(wkNow()), td = riyadhDay();
+      const COL = ['#4f46e5', '#14b8a6', '#f59e0b'];
+      const msgs = M.flatMap((pn) => (pr(pn).out || []).filter((x) => x.to === me.id).map((x) => ({ ...x, from: pn }))).sort((a, b) => (b.at || '').localeCompare(a.at || '')).slice(0, 2);
+      const nudged = (pr(me.id).out || []).some((x) => x.k === 'nudge' && (x.at || '').slice(0, 10) === td);
+      html += `<div class="card bud-card"><div class="row" style="justify-content:space-between"><b>🤝 أنت و${M.map((pn) => esc(nameOf(pn))).join(' و')}</b><span class="pill">${R.ok ? '🎉 بلغتما الهدف' : `${ar(R.ayat)} / ${ar(R.target)} آية`}</span></div>
+        <div class="bud-bar">${all.map((pn, i) => `<i style="width:${Math.min(100, (pr(pn).ayat / Math.max(1, R.target)) * 100)}%;background:${COL[i % 3]}"></i>`).join('')}</div>
+        <div class="bud-leg">${all.map((pn, i) => `<span><i style="background:${COL[i % 3]}"></i>${pn === me.id ? 'أنت' : esc(nameOf(pn))} ${ar(pr(pn).ayat)}</span>`).join('')}</div>
+        <div class="bud-days">${days.map((d) => { const n = all.filter((pn) => (pr(pn).days || []).includes(d)).length; return `<div><span class="${n === all.length ? 'both' : n ? 'one' : 'none'}">${n === all.length ? '✓✓' : n ? '✓' : '·'}</span>${['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'][new Date(d + 'T12:00:00Z').getUTCDay()]}</div>`; }).join('')}</div>
+        <small class="muted">الهدف: ${ar(R.target)} آية معاً، و${GM.daysTxt(C.days)} تدريب لكل منكما · 🪙 ${ar(C.coins)} لكل منكما</small>
+        ${M.some((pn) => !(pr(pn).days || []).includes(td)) ? `<div class="bud-warn">⏰ ${M.filter((pn) => !(pr(pn).days || []).includes(td)).map((pn) => esc(nameOf(pn))).join(' و')} لم يتدرّب اليوم بعد</div>` : ''}
+        ${msgs.length ? `<div class="bud-msgs">${msgs.map((x) => `<div><b>${esc(nameOf(x.from))}:</b> ${esc(GM.BUDDY_MSGS[x.k] || '')}</div>`).join('')}</div>` : ''}
+        <div class="bud-acts"><button type="button" data-bm="nudge" ${nudged ? 'disabled' : ''}>🔔<span>${nudged ? 'ذكّرته اليوم' : 'ذكّره'}</span></button><button type="button" data-bm="cheer">👏<span>شجّعه</span></button><button type="button" data-bm="more">💬<span>رسالة</span></button><button type="button" id="budCh">⚔️<span>تحدَّه</span></button></div></div>`;
+    }
+    h.innerHTML = html;
+    const n = $('#glNew', h); if (n) n.onclick = newGoal;
+    $$('[data-glgo]', h).forEach((b) => (b.onclick = () => { const g = GL.find((x) => x.id === b.dataset.glgo), S = GM.goalState(g); pendingPractice = { ...S.todo, mode: 'hifz' }; tab = 'practice'; draw(); scrollTo(0, 0); }));
+    $$('[data-glx]', h).forEach((b) => (b.onclick = async () => {
+      const g = GL.find((x) => x.id === b.dataset.glx);
+      if (!(await confirmBox(`إلغاء هدف «${GM.goalTitle(g)}»؟ يمكنك وضع هدف جديد بعده.`, 'ألغِ الهدف'))) return;
+      try { await store.saveGoal(g.id, { status: 'cancel' }); g.status = 'cancel'; paintGB(); } catch (e) { toast('تعذّر: ' + (e.code || e.message)); }
+    }));
+    $$('[data-bm]', h).forEach((b) => (b.onclick = () => {
+      if (b.dataset.bm !== 'more') return buddySend(b.dataset.bm);
+      openModal(`<div class="stack"><h3 style="margin:0">💬 رسالة لرفيقك</h3><div class="qs-msgs">${Object.entries(GM.BUDDY_MSGS).map(([k, t]) => `<button type="button" data-bk="${k}">${esc(t)}</button>`).join('')}</div><button class="btn" type="button" data-close>إلغاء</button></div>`, (m) => {
+        $$('[data-bk]', m).forEach((x) => (x.onclick = () => { closeModal(); buddySend(x.dataset.bk); }));
+      });
+    }));
+    const bc = $('#budCh', h); if (bc) bc.onclick = () => newChallenge(mates()[0]);
+  }
+  async function buddySend(k) {
+    const cur = BPROG[me.id] || { ayat: 0, days: [], out: [] }, at = new Date().toISOString();
+    const out = [...mates().map((to) => ({ k, to, at })), ...(cur.out || [])].slice(0, 12);
+    BPROG[me.id] = { ...cur, out };
+    try { await store.setBuddyProg(wkNow(), me.id, { ayat: cur.ayat || 0, days: cur.days || [], out }); toast('وصلت رسالتك لرفيقك 🤝'); } catch (e) { toast('تعذّر: ' + (e.code || e.message)); }
+    paintGB();
+  }
+  /** بعد كل تلاوة: يحدّث تقدم الأهداف من «مصحفي» */
+  function goalsAfter(p) {
+    if (!FEAT.goals || !GM) return;
+    GL.filter((g) => g.status === 'active').forEach((g) => {
+      const r = GM.goalTick(g, p, riyadhDay());
+      if (!r.changed) return;
+      store.saveGoal(g.id, { n: g.n, got: g.got, byDay: g.byDay, ...(r.done ? { status: 'done', doneAt: g.doneAt } : {}) }).catch((e) => console.warn('goal', e.code || e.message));
+      if (r.done) {
+        const rw = GM.rewardFor(g, GCFG);
+        confetti();
+        whenModalFree(() => openModal(`<div class="stack gl-cel"><div style="font-size:56px">🎉</div><h2 style="margin:0">بلغتَ هدفك!</h2><p style="margin:0">أتممتَ <b>${esc(GM.goalTitle(g))}</b>${GM.goalState(g).late ? '' : ' في موعدك'}. ما شاء الله!</p>
+          <div class="gl-badge">🎯</div><div class="row" style="justify-content:center;gap:10px"><span class="pill ok">🪙 +${ar(rw.c)} عملة</span><span class="pill ok">⭐ +${ar(rw.p)} شرف</span></div>
+          <p class="small muted" style="margin:0">${GCFG.needOk ? "تُضاف مكافأتك بعد أن يعتمد معلمك هدفك بتسميع." : "تُضاف مكافأتك حين يفتح معلمك المقرأة."}</p><button class="btn gold" type="button" id="glAgain">🎯 ضع هدفاً جديداً</button></div>`, (m) => { $('#glAgain', m).onclick = () => { closeModal(); newGoal(); }; }));
+      }
+    });
+    paintGB();
+  }
+  function newGoal() {
+    if (GL.filter((g) => g.status === 'active').length >= GCFG.maxActive) return toast(`لك ${ar(GCFG.maxActive)} أهداف نشطة، أكمل أحدها أو ألغه أولاً.`);
+    const taken = new Set(GL.filter((g) => g.status === 'active' || g.status === 'done').map((g) => (g.kind === 'juz' ? 'j' + g.juz : 's' + g.surah)));
+    let kind = 'surah', item = 0, days = 0;
+    const S = getSurahs();
+    openModal(`<div class="stack"><h2 style="margin:0">🎯 هدف جديد</h2>
+      <div class="seg gl-seg"><button type="button" data-gk="surah" class="on">📗 سورة</button><button type="button" data-gk="juz">📚 جزء كامل</button></div>
+      <label class="field">ماذا تريد أن تحفظ؟<select id="glIt"></select></label>
+      <label class="field">في كم يوماً؟<input type="number" id="glDays" min="1" max="365" inputmode="numeric"></label>
+      <div class="gl-plan" id="glPlan"></div>
+      <button class="btn primary" type="button" id="glGo">🎯 ابدأ هدفي</button>
+      <p class="small muted" style="margin:0">💡 تُحتسب الآية حين تتقنها (٨٥٪ فأكثر) بعد بدء الهدف، في التدريب أو الواجبات. والسورة أو الجزء الذي بلغته مرة لا يتكرر.</p></div>`, (m) => {
+      const sel = $('#glIt', m), dIn = $('#glDays', m), plan = $('#glPlan', m), go = $('#glGo', m);
+      const fill = () => {
+        sel.innerHTML = kind === 'juz' ? Array.from({ length: 30 }, (_, i) => `<option value="${i + 1}" ${taken.has('j' + (i + 1)) ? 'disabled' : ''}>الجزء ${ar(i + 1)}${i === 29 ? ' (عمّ)' : i === 28 ? ' (تبارك)' : ''}${taken.has('j' + (i + 1)) ? ' ✓' : ''}</option>`).reverse().join('')
+          : S.map((x, i) => `<option value="${i + 1}" ${taken.has('s' + (i + 1)) ? 'disabled' : ''}>${ar(i + 1)}. ${esc(x.name)} (${ar(x.ayahs)} آية)${taken.has('s' + (i + 1)) ? ' ✓' : ''}</option>`).join('');
+        const first = [...sel.options].find((o) => !o.disabled); if (first) sel.value = first.value;
+        days = 0; calc();
+      };
+      const calc = () => {
+        item = +sel.value;
+        const g = kind === 'juz' ? { kind, juz: item } : { kind, surah: item }, total = GM.segAyat(GM.goalSegs(g)), mn = GM.minDays(total, GCFG);
+        if (!days || days < mn) days = Math.max(mn, Math.min(365, Math.ceil(total / 10)));
+        dIn.min = mn; dIn.value = days;
+        const rw = GM.rewardFor(g, GCFG), per = Math.ceil(total / days);
+        plan.innerHTML = `<div>📏 ${ar(total)} آية · خطتك اليومية: <b>${ar(per)} ${per > 2 && per < 11 ? 'آيات' : 'آية'}</b> يومياً</div>
+          <div class="gl-rw">🎁 إن أتممته: <b>🪙 ${ar(rw.c)} عملة</b> و<b>⭐ ${GM.ptsTxt(rw.p)} شرف</b>${rw.tier === 'long' ? ` <small>(سورة بطول ${ar(Math.round(rw.k * 10) / 10).replace('.', '٫')} جزء)</small>` : ''}</div>
+          <div class="small">${per <= 5 ? '👌 هدف مريح' : per <= 15 ? '💪 هدف جاد وواقعي' : '🔥 هدف قوي، يحتاج همّة عالية'} · أقل مدة مسموحة ${GM.daysTxt(mn)}</div>`;
+        go.disabled = taken.has((kind === 'juz' ? 'j' : 's') + item) || !item;
+      };
+      $$('[data-gk]', m).forEach((b) => (b.onclick = () => { kind = b.dataset.gk; $$('[data-gk]', m).forEach((x) => x.classList.toggle('on', x === b)); fill(); }));
+      sel.onchange = () => { days = 0; calc(); };
+      dIn.onchange = () => { days = Math.max(+dIn.min || 1, Math.min(365, Math.round(+dIn.value || 0))); calc(); };
+      go.onclick = async () => {
+        const g = { pn: me.id, name: me.name, classId: me.classId, kind, ...(kind === 'juz' ? { juz: item } : { surah: item }), days, start: riyadhDay(), status: 'active', n: 0, got: {}, byDay: {} };
+        g.total = GM.segAyat(GM.goalSegs(g));
+        go.disabled = true;
+        try { g.id = await store.addGoal(g); GL.push(g); closeModal(); confetti(); toast('🎯 بدأ هدفك! وِردك اليوم في صفحتك'); loadProgress().then((p) => goalsAfter(p)).catch(() => {}); paintGB(); }
+        catch (e) { go.disabled = false; toast('تعذّر: ' + (e.code || e.message)); }
+      };
+      fill();
+    });
+  }
   /* --- 🕌 المحراب --- */
   let mhComp = null;
   /** دقائق التلاوة الفعلية في المحراب: همّة كدقائق التدريب (لا تحتاج تعرّف الكلام) */
@@ -3310,6 +3472,7 @@ function viewTeacher(app) {
       D._offCh = store.watchAllChallenges((L2) => { const j = JSON.stringify(L2.map((c) => [c.id, c.status, c.ra?.p, c.rb?.p, c.cancelled])); if (j === cj) return; const first = !cj; cj = j; D.challenges = L2; if (!first) { liveBump('ch'); schedulePublish(1000); } });
     }).catch((e) => console.warn('challenges', e));
     store.listSeasons().then((L) => { D.seasons = L; schedulePublish(); if (tab === 'comp') drawBody(); }).catch((e) => console.warn('seasons', e));
+    loadGoalsT();
     store.listKhatmas().then((L) => { D.khatmas = L; schedulePublish(); if (tab === 'comp') drawBody(); }).catch((e) => console.warn('khatmas', e));
     loadHeroesT();
     loadIqraT();
@@ -3426,6 +3589,7 @@ function viewTeacher(app) {
       ['o', '📖 اقرأ وارتقِ', mine(D.iqra ? iqraBonus(D.iqra, D.iqraCfg?.pts ?? IQ_DEFAULT.pts, D.iqraCfg?.dayPts ?? IQ_DEFAULT.dayPts) : [])],
       ['o', '🎮 العب وتعلّم', mine(D.play && D.playMod ? D.playMod.playBonus(D.play, D.playCfg) : [])],
       ['o', '🎙️ صوت الأسبوع', (D.voices || []).filter((v) => v.pn === pn && v.pts).map((v) => ({ pn, bonus: v.pts, createdAt: v.at }))],
+      ['o', '🎯 الأهداف الشخصية', goalBonus().filter((x) => x.pn === pn)],
       ['o', '🎁 منح المعلم', (D.grants || []).filter((g) => g.pn === pn && g.pts).map((g) => ({ pn, bonus: g.pts, createdAt: g.at }))],
     ];
     groups.forEach(([cat, src, L]) => { L.forEach((x) => add(x.createdAt, cat, src, x.bonus)); seas(L, cat); });
@@ -3514,6 +3678,7 @@ function viewTeacher(app) {
       waqf: ['الوقف الحقيقي بعملات الطلاب'],
       car: ['مراجعة صوتية، وصوت «أعِد»'],
       mihrab: ['يسمع الطالب صوته بصدى المسجد'],
+      goals: ['أهداف الطلاب ورفيق الحفظ', (D.goals || []).filter((g) => g.status === 'done' && g.flag).length, 'r'],
       iqra: [badgeVal.iqra ? `${badgeVal.iqra} بانتظار مراجعتك` : 'خطة الضعاف في القراءة', badgeVal.iqra ? 1 : 0, 'r'],
       play: ['دروس المنهج على شكل ألعاب', 0, ''],
       errors: ['أكثر الأخطاء ودرجاتها'],
@@ -3609,7 +3774,7 @@ function viewTeacher(app) {
       }
     }
     if (tab !== 'home') { const h = $('#tHero', app); if (h) h.innerHTML = ''; }
-    ({ home: drawHome, subs: drawSubs, watch: drawWatch, tasks: drawTasks, people: drawPeople, ann: drawAnn, errors: drawErrors, honor: drawHonorT, comp: drawCompT, shop: drawShopTab, qasr: drawQasrTab, waqf: drawWaqfTab, car: drawCarTab, mihrab: drawMihrabTab, iqra: drawIqraT, play: drawPlayT, fb: drawFb, reports: drawReports, settings: drawSettings })[tab](body);
+    ({ home: drawHome, subs: drawSubs, watch: drawWatch, tasks: drawTasks, people: drawPeople, ann: drawAnn, errors: drawErrors, honor: drawHonorT, comp: drawCompT, shop: drawShopTab, qasr: drawQasrTab, waqf: drawWaqfTab, car: drawCarTab, mihrab: drawMihrabTab, goals: drawGoalsTab, iqra: drawIqraT, play: drawPlayT, fb: drawFb, reports: drawReports, settings: drawSettings })[tab](body);
     sectionize(body);
   }
 
@@ -5347,7 +5512,7 @@ function viewTeacher(app) {
   let lastBoardJson = null, boardTimer = null, lastBoard = null;
   // التسليمات + نقاط التحديات الودّية المحسومة
   const boardSubs = () => {
-    const base = D.subs.concat(voiceBonus(), D.himma?.length ? himmaBonus(D.himma) : [], D.challenges?.length ? chBonus(D.challenges) : [], D.khatmas?.length ? khBonus(D.khatmas) : [], D.tourneys?.length ? heroBonus(D.tourneys, D.hMatches || {}) : [], D.iqra ? iqraBonus(D.iqra, D.iqraCfg?.pts ?? IQ_DEFAULT.pts, D.iqraCfg?.dayPts ?? IQ_DEFAULT.dayPts) : [], D.play && D.playMod ? D.playMod.playBonus(D.play, D.playCfg) : []);
+    const base = D.subs.concat(voiceBonus(), goalBonus(), D.himma?.length ? himmaBonus(D.himma) : [], D.challenges?.length ? chBonus(D.challenges) : [], D.khatmas?.length ? khBonus(D.khatmas) : [], D.tourneys?.length ? heroBonus(D.tourneys, D.hMatches || {}) : [], D.iqra ? iqraBonus(D.iqra, D.iqraCfg?.pts ?? IQ_DEFAULT.pts, D.iqraCfg?.dayPts ?? IQ_DEFAULT.dayPts) : [], D.play && D.playMod ? D.playMod.playBonus(D.play, D.playCfg) : []);
     return D.seasons?.length ? base.concat(seasonExtra(base, D.seasons)) : base; // مضاعف نقاط المواسم
   };
   /** نشر اللوحة: لا يؤجّل نشراً أقرب مُجدولاً (حتى لا تتأخر الدرجات بتتابع التحديثات) */
@@ -5369,7 +5534,7 @@ function viewTeacher(app) {
   async function publishBoard() {
     if (!D.students.length) return;
     // لا ننشر قبل أن تكتمل مصادر النقاط (حتى لا تنزل اللوحة لحظةً ثم تعود)
-    if ((D.grants === undefined || D.khatmas === undefined || D.seasons === undefined || D.play === undefined || !D.limOk) && (publishBoard.wait = (publishBoard.wait || 0) + 1) < 20) { schedulePublish(800); return; }
+    if ((D.grants === undefined || D.goals === undefined || D.khatmas === undefined || D.seasons === undefined || D.play === undefined || !D.limOk) && (publishBoard.wait = (publishBoard.wait || 0) + 1) < 20) { schedulePublish(800); return; }
     const all = boardSubs();
     const { board, ranks } = computeBoard(all, bStudents(), bClasses(), new Date(), roundPer());
     // الضيوف: نقاطهم تُحسب بينهم فقط (للعملات)، ولا مراكز لهم في لوحة الشرف
@@ -5500,6 +5665,161 @@ function viewTeacher(app) {
   function drawWaqfTab(body) {
     body.innerHTML = '<div class="stack" id="qasrHost"></div>';
     import('./qasr.js').then((m) => { const qh = $('#qasrHost', body); if (qh) m.mountQasrTeacher(qh, qasrTctx('waqf')); }).catch((e) => { body.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`; });
+  }
+  /* --- 🎯 الأهداف الشخصية و🤝 رفيق الحفظ (المعلم) --- */
+  let GMT = null, GCT = null, BCT = null;
+  const wkNowT = () => new Date(Date.parse(weekRange(0).from) + 3 * 3600e3).toISOString().slice(0, 10);
+  /** نقاط الشرف للأهداف التي بلغها الطلاب وصُرفت مكافأتها */
+  const goalBonus = () => (D.goals || []).filter((g) => g.status === 'done' && g.paid && g.paidP).map((g) => ({ pn: g.pn, bonus: g.paidP, createdAt: g.doneAt || g.paidAt }));
+  async function loadGoalsT() {
+    try {
+      GMT = await import('./goals.js');
+      const [L, gc, bc] = await Promise.all([store.listGoals().catch(() => []), store.getGoalsCfg().catch(() => null), store.getBuddyCfg().catch(() => null)]);
+      D.goals = L || []; GCT = GMT.goalsCfg(gc); BCT = GMT.buddyCfg(bc);
+      await goalsPay();
+      for (let i = 0; i < 20 && D.himma === undefined; i++) await new Promise((r) => setTimeout(r, 500)); // مستوى الطلاب من همّتهم
+      await buddyWeek();
+    } catch (e) { console.warn('goalsT', e); D.goals = D.goals || []; }
+    schedulePublish();
+  }
+  /** يصرف مكافأة كل هدف بلغه طالب (مرة واحدة)، بعد التحقق من صحة الهدف */
+  async function goalsPay() {
+    for (const g of D.goals.filter((x) => x.status === 'done' && !x.paid && !x.flag && (!GCT.needOk || x.ok))) {
+      const real = GMT.segAyat(GMT.goalSegs(g));
+      if (g.total !== real || (g.n || 0) < real || g.days < GMT.minDays(real, GCT)) { await store.saveGoal(g.id, { flag: 'check' }).catch(() => {}); g.flag = 'check'; continue; }
+      const rw = GMT.rewardFor(g, GCT), at = new Date().toISOString();
+      try {
+        await store.saveGoal(g.id, { paid: true, paidC: rw.c, paidP: rw.p, paidAt: at });
+        Object.assign(g, { paid: true, paidC: rw.c, paidP: rw.p, paidAt: at });
+        if (rw.c) await store.grantCoins(g.pn, rw.c).catch(() => {});
+        await store.addBadges({ [g.pn]: { id: 'goal-' + g.id, icon: '🎯', color: '#0d5c46', label: 'بلغ هدفه', title: GMT.goalTitle(g), at } }).catch(() => {});
+        const nid = await store.addStudentNotif(g.pn, { type: 'goal', title: `🎯 مبارك! بلغتَ هدفك: ${GMT.goalTitle(g)}`, body: `وصلتك مكافأتك: 🪙 ${ar(rw.c)} عملة و⭐ ${ar(rw.p)} نقطة شرف. ما شاء الله، استمر!` }).catch(() => null);
+        if (nid) sendPush(nid, g.pn).catch(() => {});
+      } catch (e) { console.warn('goal pay', e); }
+    }
+  }
+  /** بداية كل أسبوع: نتيجة الأسبوع الماضي ومكافآته، ثم ثنائيات جديدة */
+  let buddyBusy = false;
+  async function buddyWeek(force = false) {
+    if (buddyBusy || !BCT || BCT.mode === 'none') return;
+    buddyBusy = true;
+    try {
+      const wk = wkNowT(); let B = (await store.getBuddies().catch(() => null)) || {};
+      if (B.wk === wk && !force) return;
+      let prev = B.prev || null;
+      if (B.wk && B.wk !== wk && B.pairs?.length) {
+        const P = Object.fromEntries(((await store.listBuddyProg(B.wk).catch(() => [])) || []).map((x) => [x.pn, x]));
+        const res = B.pairs.map((pr) => GMT.pairResult(pr, P, BCT));
+        for (let i = 0; i < B.pairs.length; i++) {
+          if (!res[i].ok) continue;
+          for (const pn of B.pairs[i]) {
+            if (BCT.coins) await store.grantCoins(pn, BCT.coins).catch(() => {});
+            await store.addBadges({ [pn]: { id: 'buddy-' + B.wk, icon: '🤝', color: '#4f46e5', label: 'رفيقان', title: `أسبوع ${B.wk}`, at: new Date().toISOString() } }).catch(() => {});
+            const nid = await store.addStudentNotif(pn, { type: 'buddy', title: '🤝 بلغتما هدف الأسبوع!', body: `أنت و${B.pairs[i].filter((x) => x !== pn).map((x) => B.names?.[x] || '').join(' و')}: ${ar(res[i].ayat)} آية معاً. وصلتك 🪙 ${ar(BCT.coins)} عملة وشارة «رفيقان».` }).catch(() => null);
+            if (nid) sendPush(nid, pn).catch(() => {});
+          }
+        }
+        prev = { wk: B.wk, pairs: B.pairs, names: B.names, res };
+      }
+      const pairs = BCT.pair === 'manual' ? (force ? B.pairs || [] : []) : buddyPairs(B.wk === wk ? null : B.pairs);
+      const names = Object.fromEntries(D.students.map((x) => [x.id, x.name]));
+      await store.setBuddies({ wk, pairs, names, prev });
+      if (!force) for (const pr of pairs) for (const pn of pr) {
+        const nid = await store.addStudentNotif(pn, { type: 'buddy', title: '🤝 رفيقك في الحفظ هذا الأسبوع', body: `${pr.filter((x) => x !== pn).map((x) => names[x]).join(' و')}. هدفكما ${ar(Math.round(BCT.ayat * pr.length / 2))} آية معاً، و${GMT.daysTxt(BCT.days)} لكل منكما.` }).catch(() => null);
+        if (nid) sendPush(nid, pn).catch(() => {});
+      }
+    } finally { buddyBusy = false; }
+  }
+  /** المؤهلون: من يرى الميزة ونشط في آخر أسبوعين، ومستواه من همّته فيهما */
+  function buddyPairs(prev) {
+    const since = new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10), sc = {};
+    (D.himma || []).filter((h) => h.d >= since).forEach((h) => (sc[h.pn] = (sc[h.pn] || 0) + (h.hp || 0)));
+    (D.subs || []).filter((x) => (x.createdAt || '') >= since).forEach((x) => (sc[x.pn] = (sc[x.pn] || 0) + 5));
+    const el = D.students.filter((x) => carVisible(BCT, x.id, x.classId) && sc[x.id] > 0).map((x) => ({ id: x.id, classId: x.classId, score: sc[x.id] }));
+    return GMT.makePairs(el, BCT, prev || []);
+  }
+  async function drawGoalsTab(body) {
+    body.innerHTML = '<div class="card stack car-adm" style="gap:10px;margin-bottom:16px" id="goT"><div class="loading">…</div></div><div class="card stack car-adm" style="gap:10px;margin-bottom:16px" id="buT"></div>';
+    if (!GMT) await loadGoalsT();
+    drawGoalsT($('#goT', body)); drawBuddyT($('#buT', body));
+  }
+  const visChips = (c, key) => `<b class="small">من يرى هذه الميزة؟</b><div class="chips">${[['all', '👥 الجميع'], ['pns', '🎯 طلاب معيّنون'], ['classes', '🏫 صفوف'], ['none', '🚫 لا أحد']].map(([k, t]) => `<button type="button" data-${key}="${k}" class="${c.mode === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+    ${c.mode === 'pns' ? `<div class="row" style="gap:6px;flex-wrap:wrap">${c.pns.slice(0, 12).map((p) => `<span class="pill">${esc(D.students.find((x) => x.id === p)?.name || p)}</span>`).join('')}${c.pns.length > 12 ? `<span class="pill mute">+ ${ar(c.pns.length - 12)}</span>` : ''}<button class="btn sm" type="button" data-${key}pk="1">${c.pns.length ? '✏️ تعديل الطلاب' : '➕ اختر الطلاب'}</button></div>` : ''}
+    ${c.mode === 'classes' ? `<div class="row" style="gap:10px;flex-wrap:wrap">${D.classes.map((k) => `<label class="row small" style="gap:5px"><input type="checkbox" data-${key}c="${esc(k.id)}" ${c.classes.includes(k.id) ? 'checked' : ''}> ${k.guest ? '🧳 ' : ''}${esc(k.name)}</label>`).join('')}</div>` : ''}`;
+  const wireVis = (host, c, key, save, title) => {
+    const pick = () => pickStudents(c.pns, (L) => { c.pns = L; save(); }, title);
+    $$(`[data-${key}]`, host).forEach((b) => (b.onclick = () => { c.mode = b.dataset[key]; if (c.mode === 'pns' && !c.pns.length) return pick(); save(); }));
+    const pk = host.querySelector(`[data-${key}pk]`); if (pk) pk.onclick = pick;
+    $$(`[data-${key}c]`, host).forEach((i) => (i.onchange = () => { const id = i.getAttribute(`data-${key}c`); c.classes = i.checked ? [...new Set([...c.classes, id])] : c.classes.filter((x) => x !== id); save(); }));
+  };
+  let goFilter = 'all';
+  function drawGoalsT(host) {
+    if (!host || !GMT) return;
+    const c = GCT, save = async () => { try { await store.setGoalsCfg({ mode: c.mode, pns: c.pns, classes: c.classes, rw: c.rw, maxActive: c.maxActive, pace: c.pace, needOk: !!c.needOk }); toast('حُفظ ✓'); } catch (e) { toast('تعذّر الحفظ: ' + (e.code || e.message)); } drawGoalsT(host); };
+    const L = (D.goals || []).filter((g) => g.status !== 'cancel').sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+    const stOf = (g) => (g.status === 'revoked' ? 'rev' : g.status === 'done' ? (g.flag ? 'check' : 'done') : GMT.goalState(g).st);
+    const F = { all: () => true, late: (g) => ['behind', 'late'].includes(stOf(g)), done: (g) => stOf(g) === 'done', check: (g) => stOf(g) === 'check' };
+    const cnt = (k) => L.filter(F[k]).length, shown = L.filter(F[goFilter]);
+    const without = D.students.filter((x) => carVisible(c, x.id, x.classId) && !L.some((g) => g.pn === x.id && g.status === 'active'));
+    const R = c.rw, rin = (k, f, t) => `<label class="field" style="flex:1 1 90px">${t}<input type="number" min="0" max="${f === 'c' ? 100000 : 5000}" data-rw="${k}.${f}" value="${R[k][f]}"></label>`;
+    host.innerHTML = `<div class="row" style="justify-content:space-between"><h3 style="margin:0">🎯 الأهداف الشخصية</h3><span class="pill ${c.mode === 'none' ? 'mute' : 'ok'}">${c.mode === 'none' ? 'مخفية' : 'مفعّلة'}</span></div>
+      <p class="small muted" style="margin:0">يختار الطالب سورة أو جزءاً وعدد الأيام، فيحسب الموقع وِرده اليومي ويعرض مكافأته. تُحتسب الآية إذا أتقنها بعد بدء الهدف، وبحدّ يومي يمنع اختصار الهدف. وعند بلوغه تُصرف المكافأة تلقائياً حين تفتح الموقع.</p>
+      ${visChips(c, 'gv')}
+      <details class="sp-box"><summary><b>🎁 المكافآت</b></summary>
+        <div class="small muted" style="margin:6px 0">سورة ٤٠ آية فأقل، وسورة أطول من ٤٠ آية، وجزء كامل. والسورة التي بطول جزء فأكثر (كالبقرة) تأخذ مكافأة الجزء مضروبة في عدد أجزائها.</div>
+        <div class="row" style="gap:8px;flex-wrap:wrap"><b class="small" style="flex:1 1 100%">📗 سورة قصيرة (٤٠ آية فأقل)</b>${rin('short', 'c', '🪙 عملات')}${rin('short', 'p', '⭐ شرف')}</div>
+        <div class="row" style="gap:8px;flex-wrap:wrap"><b class="small" style="flex:1 1 100%">📗 سورة أطول من ٤٠ آية</b>${rin('surah', 'c', '🪙 عملات')}${rin('surah', 'p', '⭐ شرف')}</div>
+        <div class="row" style="gap:8px;flex-wrap:wrap"><b class="small" style="flex:1 1 100%">📚 جزء كامل</b>${rin('juz', 'c', '🪙 عملات')}${rin('juz', 'p', '⭐ شرف')}</div>
+        <div class="row" style="gap:8px;flex-wrap:wrap"><label class="field" style="flex:1 1 120px">أهداف نشطة لكل طالب<input type="number" id="goMax" min="1" max="5" value="${c.maxActive}"></label><label class="field" style="flex:1 1 120px">أسرع وتيرة (آية يومياً)<input type="number" id="goPace" min="10" max="200" value="${c.pace}"></label></div>
+        <label class="row small" style="gap:6px;margin:6px 0"><input type="checkbox" id="goNeed" ${c.needOk ? 'checked' : ''}> لا تُصرف المكافأة إلا بعد اعتمادي بتسميع</label>
+        <button class="btn sm primary" type="button" id="goSave">💾 احفظ المكافآت</button></details>
+      <div class="chips">${[['all', 'الكل'], ['late', 'متأخر'], ['done', 'بلغوه'], ['check', '⚠️ للمراجعة']].map(([k, t]) => `<button type="button" data-gf="${k}" class="${goFilter === k ? 'on' : ''}">${t} ${ar(cnt(k))}</button>`).join('')}</div>
+      ${shown.length ? `<ul class="rev-list">${shown.slice(0, 60).map((g) => { const S = GMT.goalState(g), st = stOf(g), [t, cl] = st === 'check' ? ['⚠️ للمراجعة', 'bad'] : st === 'rev' ? ['أُلغي', 'mute'] : GMT.ST_TXT[st];
+        return `<li><div><b data-lk="${esc(g.pn)}">${esc(g.name || '')}</b> <span class="small muted">${esc(GMT.goalTitle(g))} · ${ar(Math.round(S.pct * 100))}٪ · ${GMT.daysTxt(g.days)}${g.paid ? ` · 🎁 🪙 ${ar(g.paidC)} ⭐ ${ar(g.paidP)}` : ''}${g.ok ? ' · ✅ اعتمدته' : ''}</span><div class="gl-mini"><i style="width:${Math.round(S.pct * 100)}%"></i></div></div>
+          <div class="row" style="gap:6px"><span class="pill ${cl}">${t}</span>${g.status === 'done' && !g.ok ? `<button class="btn sm" type="button" data-gok="${esc(g.id)}">✅ اعتمد بتسميع</button>` : ''}${st === 'check' ? `<button class="btn sm primary" type="button" data-gpay="${esc(g.id)}">🎁 اصرف</button>` : ''}${g.status !== 'revoked' ? `<button class="btn sm ghost" type="button" data-grev="${esc(g.id)}">إلغاء</button>` : ''}</div></li>`; }).join('')}</ul>` : '<div class="empty">لا أهداف هنا بعد.</div>'}
+      ${without.length && c.mode !== 'none' ? `<p class="small muted" style="margin:0">💡 ${ar(without.length)} طالباً بلا هدف نشط${without.length <= 8 ? `: ${without.map((x) => esc(x.name)).join('، ')}` : ''}.</p>` : ''}`;
+    wireVis(host, c, 'gv', save, 'من يرى الأهداف؟');
+    $$('[data-gf]', host).forEach((b) => (b.onclick = () => { goFilter = b.dataset.gf; drawGoalsT(host); }));
+    $('#goSave', host).onclick = () => { $$('[data-rw]', host).forEach((i) => { const [k, f] = i.dataset.rw.split('.'); c.rw[k] = { ...c.rw[k], [f]: Math.max(0, Math.round(+i.value || 0)) }; }); c.maxActive = Math.max(1, Math.min(5, +$('#goMax', host).value || 2)); c.pace = Math.max(10, Math.min(200, +$('#goPace', host).value || 40)); c.needOk = $('#goNeed', host).checked; save(); };
+    const G = (id) => D.goals.find((x) => x.id === id);
+    $$('[data-gok]', host).forEach((b) => (b.onclick = async () => { try { await store.saveGoal(b.dataset.gok, { ok: true }); G(b.dataset.gok).ok = true; await goalsPay(); schedulePublish(); toast('اعتُمد ✓'); drawGoalsT(host); } catch (e) { toast('تعذّر: ' + (e.code || e.message)); } }));
+    $$('[data-gpay]', host).forEach((b) => (b.onclick = async () => { const g = G(b.dataset.gpay); if (!(await confirmBox(`صرف مكافأة ${g.name}؟ (أوقفها الموقع لأن بيانات الهدف غير مطابقة، فتأكد بتسميع)`, 'اصرف'))) return; await store.saveGoal(g.id, { flag: null }); g.flag = null; g.total = GMT.segAyat(GMT.goalSegs(g)); g.n = Math.max(g.n || 0, g.total); g.days = Math.max(g.days, GMT.minDays(g.total, GCT)); await goalsPay(); schedulePublish(); drawGoalsT(host); }));
+    $$('[data-grev]', host).forEach((b) => (b.onclick = async () => {
+      const g = G(b.dataset.grev);
+      if (!(await confirmBox(`إلغاء هدف ${g.name} (${GMT.goalTitle(g)})؟${g.paid ? ` تُسترد مكافأته (🪙 ${ar(g.paidC)} و⭐ ${ar(g.paidP)}).` : ''}`, 'ألغِ'))) return;
+      try { if (g.paid && g.paidC) await store.grantCoins(g.pn, -g.paidC); await store.saveGoal(g.id, { status: 'revoked' }); g.status = 'revoked'; schedulePublish(); drawGoalsT(host); toast('أُلغي.'); } catch (e) { toast('تعذّر: ' + (e.code || e.message)); }
+    }));
+  }
+  async function drawBuddyT(host) {
+    if (!host || !GMT) return;
+    const c = BCT, B = (await store.getBuddies().catch(() => null)) || {}, wk = wkNowT(), cur = B.wk === wk ? B : null;
+    const P = cur ? Object.fromEntries(((await store.listBuddyProg(wk).catch(() => [])) || []).map((x) => [x.pn, x])) : {};
+    const nm = (pn) => esc(D.students.find((x) => x.id === pn)?.name || B.names?.[pn] || pn);
+    const save = async () => { try { await store.setBuddyCfg({ mode: c.mode, pns: c.pns, classes: c.classes, pair: c.pair, sameClass: c.sameClass, ayat: c.ayat, days: c.days, coins: c.coins }); toast('حُفظ ✓'); } catch (e) { toast('تعذّر الحفظ: ' + (e.code || e.message)); } if (c.mode !== 'none' && !cur) await buddyWeek(); drawBuddyT(host); };
+    const pairs = cur?.pairs || [], res = pairs.map((pr) => GMT.pairResult(pr, P, c));
+    const pv = B.prev, top = pv?.res ? pv.pairs.map((pr, i) => ({ pr, r: pv.res[i] })).sort((a, b) => b.r.pct - a.r.pct).slice(0, 3) : [];
+    host.innerHTML = `<div class="row" style="justify-content:space-between"><h3 style="margin:0">🤝 رفيق الحفظ</h3><span class="pill ${c.mode === 'none' ? 'mute' : 'ok'}">${c.mode === 'none' ? 'مخفي' : `${ar(pairs.length)} ثنائياً هذا الأسبوع`}</span></div>
+      <p class="small muted" style="margin:0">كل أحد يُزوَّج الطلاب ثنائيات، ولكل ثنائي هدف مشترك. يرى كل منهما تقدّم رفيقه ويذكّره ويشجعه برسائل جاهزة. ومن بلغا الهدف يأخذان العملات وشارة «رفيقان». يُزوَّج من يرى الميزة ونشط في آخر أسبوعين، والعدد الفردي يصير ثلاثياً.</p>
+      ${visChips(c, 'bv')}
+      <b class="small">طريقة التزويج</b>
+      <div class="chips">${GMT.PAIR_MODES.map(([k, t]) => `<button type="button" data-bp="${k}" class="${c.pair === k ? 'on' : ''}" title="">${t}</button>`).join('')}</div>
+      <label class="row small" style="gap:6px"><input type="checkbox" id="buSame" ${c.sameClass ? 'checked' : ''}> داخل الصف فقط</label>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><label class="field" style="flex:1 1 90px">آيات الهدف للثنائي<input type="number" id="buAy" min="10" max="1000" value="${c.ayat}"></label><label class="field" style="flex:1 1 90px">أيام لكل منهما<input type="number" id="buDy" min="1" max="7" value="${c.days}"></label><label class="field" style="flex:1 1 90px">🪙 لكل منهما<input type="number" id="buCo" min="0" max="1000" value="${c.coins}"></label></div>
+      <div class="row" style="gap:8px"><button class="btn sm primary" type="button" id="buSave">💾 احفظ</button>${c.mode !== 'none' ? `<button class="btn sm" type="button" id="buRe">🎲 ${pairs.length ? 'أعد التزويج الآن' : 'زوّج الآن'}</button>` : ''}</div>
+      ${c.pair === 'manual' && c.mode !== 'none' ? `<div class="row" style="gap:6px;flex-wrap:wrap">${['buA', 'buB'].map((id) => `<select id="${id}"><option value="">اختر طالباً</option>${D.students.filter((x) => carVisible(c, x.id, x.classId) && !pairs.some((p) => p.includes(x.id))).map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select>`).join('')}<button class="btn sm" type="button" id="buAdd">➕ ثنائي</button></div>` : ''}
+      ${pairs.length ? `<ul class="rev-list">${pairs.map((pr, i) => `<li><div><b>${pr.map(nm).join(' 🤝 ')}</b> <span class="small muted">${ar(res[i].ayat)} / ${ar(res[i].target)} آية · أيام التدريب: ${pr.map((pn) => ar((P[pn]?.days || []).length)).join('، ')}</span><div class="gl-mini"><i style="width:${Math.min(100, Math.round(res[i].pct * 100))}%"></i></div></div><div class="row" style="gap:6px">${res[i].ok ? '<span class="pill ok">🎉 بلغاه</span>' : ''}${c.pair === 'manual' ? `<button class="btn sm ghost" type="button" data-bx="${i}">✕</button>` : ''}</div></li>`).join('')}</ul>` : ''}
+      ${top.length ? `<details class="sp-box"><summary><b>🏆 نتيجة الأسبوع الماضي</b></summary><p class="small" style="margin:6px 0">بلغ الهدف ${ar(pv.res.filter((r) => r.ok).length)} من ${ar(pv.res.length)} ثنائياً. الأفضل: ${top.map((x, i) => `${['🥇', '🥈', '🥉'][i]} ${x.pr.map(nm).join(' و')} (${ar(Math.round(x.r.pct * 100))}٪)`).join('، ')}</p></details>` : ''}`;
+    wireVis(host, c, 'bv', save, 'من يرى رفيق الحفظ؟');
+    $$('[data-bp]', host).forEach((b) => (b.onclick = () => { c.pair = b.dataset.bp; save(); }));
+    $('#buSave', host).onclick = () => { c.sameClass = $('#buSame', host).checked; c.ayat = Math.max(10, Math.min(1000, +$('#buAy', host).value || 80)); c.days = Math.max(1, Math.min(7, +$('#buDy', host).value || 5)); c.coins = Math.max(0, Math.min(1000, +$('#buCo', host).value || 0)); save(); };
+    const re = $('#buRe', host); if (re) re.onclick = async () => {
+      if (pairs.length && !(await confirmBox('إعادة تزويج هذا الأسبوع؟ يتغير رفيق كل طالب (ويبقى تقدمه في الأسبوع).', 'أعد التزويج'))) return;
+      const np = c.pair === 'manual' ? pairs : buddyPairs(B.prev?.pairs);
+      await store.setBuddies({ ...B, wk, pairs: np, names: Object.fromEntries(D.students.map((x) => [x.id, x.name])), prev: B.wk === wk ? B.prev || null : B.prev || null });
+      toast('تم التزويج ✓'); drawBuddyT(host);
+    };
+    const add = $('#buAdd', host); if (add) add.onclick = async () => { const a = $('#buA', host).value, b2 = $('#buB', host).value; if (!a || !b2 || a === b2) return toast('اختر طالبين مختلفين.'); await store.setBuddies({ ...B, wk, pairs: [...pairs, [a, b2]], names: Object.fromEntries(D.students.map((x) => [x.id, x.name])) }); drawBuddyT(host); };
+    $$('[data-bx]', host).forEach((b) => (b.onclick = async () => { await store.setBuddies({ ...B, wk, pairs: pairs.filter((_, i) => i !== +b.dataset.bx) }); drawBuddyT(host); }));
   }
   /* --- 🕌 المحراب: من يراه --- */
   async function drawMihrabTab(body) {

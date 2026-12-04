@@ -116,6 +116,28 @@ service cloud.firestore {
         allow write: if isTeacher();
       }
     }
+    // 🎯 الأهداف الشخصية: ينشئها الطالب ويحدّث تقدمها، ويصرف المعلم مكافأتها (paid) أو يلغيها
+    match /goals/{id} {
+      allow read: if isTeacher() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && isStudent(request.resource.data.pn)
+        && request.resource.data.status == 'active'
+        && request.resource.data.keys().hasOnly(['pn', 'name', 'classId', 'kind', 'surah', 'juz', 'total', 'days', 'start', 'status', 'n', 'got', 'byDay', 'uid', 'at']);
+      allow update: if isTeacher()
+        || (signedIn() && resource.data.uid == request.auth.uid && resource.data.status == 'active'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['n', 'got', 'byDay', 'status', 'doneAt'])
+            && request.resource.data.status in ['active', 'done', 'cancel']);
+      allow delete: if isTeacher();
+    }
+    // 🤝 رفيق الحفظ: تقدّم كل طالب في أسبوعه ورسائله الجاهزة لرفيقه (يكتبه صاحبه، ويقرؤه الجميع)
+    match /buddyProg/{id} {
+      allow read: if signedIn();
+      allow write: if isTeacher()
+        || (isStudent(request.resource.data.pn) && id == request.resource.data.wk + '_' + request.resource.data.pn
+            && request.resource.data.keys().hasOnly(['pn', 'wk', 'ayat', 'days', 'out', 'at'])
+            && request.resource.data.ayat is int && request.resource.data.ayat >= 0 && request.resource.data.ayat <= 3000
+            && request.resource.data.days is list && request.resource.data.days.size() <= 7
+            && request.resource.data.out is list && request.resource.data.out.size() <= 12);
+    }
     // 🕌 ترشيحات «المحراب» لصوت الأسبوع: يرسلها الطالب، ويقرؤها المعلم وصاحبها
     match /voiceNoms/{id} {
       allow read: if isTeacher() || (signedIn() && resource.data.uid == request.auth.uid);

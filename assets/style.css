@@ -2422,3 +2422,39 @@ html.car-on, html.car-on body { overflow: hidden; }
 .mh-sheet h3{margin:0}.mh-sheet label{display:flex;flex-direction:column;gap:6px;font-size:14px}
 .mh-sheet select{background:#0c1f19;color:#fff;border:1.5px solid #2f5c4c;border-radius:12px;padding:10px;font:inherit}
 .mh-sheet .row{display:flex;gap:8px}.mh-sheet .car-go{margin:0;flex:2}.mh-sheet .car-b{flex:1}
+/* 🎯 الأهداف و🤝 رفيق الحفظ */
+.gb-host{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.gb-host:empty{display:none}
+.gl-card,.bud-card{display:flex;flex-direction:column;gap:8px}
+.gl-item{display:flex;gap:12px;align-items:flex-start;position:relative;border-top:1px solid var(--line,#e3e9e5);padding-top:10px}
+.gl-ring{--p:0;flex:none;width:64px;height:64px;border-radius:50%;background:conic-gradient(#14806a calc(var(--p)*1%),#e3ece7 0);display:grid;place-items:center}
+.gl-ring b{width:50px;height:50px;border-radius:50%;background:var(--card,#fff);display:grid;place-items:center;font-size:14px;color:#0d5c46}
+.gl-tx{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0}
+.gl-tx>b{font-size:15px}.gl-tx .pill{align-self:flex-start}
+.gl-tx small{color:var(--muted,#6b7c73);font-size:12px}
+.pill.warn{background:#fef3c7;color:#92400e}.pill.bad{background:#fee2e2;color:#991b1b}
+.gl-today{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff8e1;color:#5a3a00;border-radius:12px;padding:7px 10px;font-size:13px;margin-top:4px}
+.gl-x{position:absolute;inset-inline-end:0;top:8px;border:0;background:transparent;color:var(--muted,#6b7c73);font-size:20px;cursor:pointer}
+.gl-seg{display:flex;gap:6px}.gl-seg button{flex:1;border:1.5px solid var(--line,#dfe6e2);background:var(--card,#fff);color:inherit;border-radius:12px;padding:10px;font:inherit;cursor:pointer}
+.gl-seg button.on{border-color:#0d5c46;background:#e6f3ed;color:#0d5c46;font-weight:800}
+.gl-plan{background:linear-gradient(135deg,#0a5c46,#14806a);color:#fff;border-radius:14px;padding:12px;font-size:13.5px;line-height:1.9}
+.gl-plan b{color:#ffd666}.gl-rw{font-size:14.5px}.gl-plan .small{opacity:.9}
+.gl-cel{text-align:center;align-items:center}
+.gl-badge{width:100px;height:100px;border-radius:50%;background:radial-gradient(circle,#ffe9a8,#ffc23d 60%,#b7791f);display:grid;place-items:center;font-size:44px;box-shadow:0 0 30px rgba(255,214,102,.6)}
+.gl-mini{height:5px;background:#e3ece7;border-radius:9px;overflow:hidden;margin-top:5px;max-width:220px}.gl-mini i{display:block;height:100%;background:#14806a}
+.bud-card{border:1.5px solid #c7d2fe;background:linear-gradient(180deg,#eef2ff,var(--card,#fff) 60%)}
+.bud-card .pill{background:#e0e7ff;color:#3730a3}
+.bud-bar{height:12px;border-radius:9px;background:#e5e7f5;overflow:hidden;display:flex}.bud-bar i{display:block;height:100%}
+.bud-leg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px}.bud-leg i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-inline-end:4px}
+.bud-days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;font-size:10px;color:var(--muted,#64748b)}
+.bud-days span{display:block;height:24px;line-height:24px;border-radius:7px;margin-bottom:2px;font-size:12px;color:#1f2a24}
+.bud-days .both{background:#c7f0d8}.bud-days .one{background:#fde68a}.bud-days .none{background:#eef0f4}
+.bud-warn{background:#fffbeb;color:#92400e;border-radius:10px;padding:6px 9px;font-size:12.5px}
+.bud-msgs{display:flex;flex-direction:column;gap:4px;font-size:13px}.bud-msgs div{background:#eef2ff;border-radius:12px 12px 12px 2px;padding:6px 10px;align-self:flex-start}
+.bud-acts{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.bud-acts button{border:0;background:#e0e7ff;color:#3730a3;border-radius:12px;padding:8px 2px;font:inherit;font-size:20px;cursor:pointer;display:flex;flex-direction:column;align-items:center}
+.bud-acts button span{font-size:11.5px;font-weight:700}.bud-acts button:disabled{opacity:.5}
+.bud-intro{text-align:center;align-items:center}
+.bud-pair{display:flex;gap:10px;align-items:center;justify-content:center}
+.bud-av{width:64px;height:64px;border-radius:50%;background:#eef2ff;display:grid;place-items:center;font-size:32px;box-shadow:0 0 0 4px #c7d2fe}
+.bud-goal{background:#eef2ff;border-radius:14px;padding:10px 14px;line-height:1.9}.bud-goal b{color:#3730a3}
