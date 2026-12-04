@@ -1,0 +1,182 @@
+// 🕌 المحراب: يتلو الطالب ويسمع صوته مباشرة في السماعة بصدى المسجد.
+// يسجّل تلاوته ويسمعها (تبقى على جهازه)، ويرشّحها لصوت الأسبوع، وتُحتسب دقائق التلاوة همّة.
+import * as SFX from './sfx.js';
+import { getSurahs, toArabicDigits as ar } from './quran.js';
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const mmss = (s) => `${ar(Math.floor(s / 60))}:${ar(String(Math.floor(s % 60)).padStart(2, '0'))}`;
+const PK = 'fp_pref_mihrab';
+const loadP = () => { try { return JSON.parse(localStorage.getItem(PK) || '{}') || {}; } catch { return {}; } };
+const saveP = (p) => { try { localStorage.setItem(PK, JSON.stringify(p)); } catch {} };
+export const NOM_WEEK = 2; // ترشيحات الطالب لصوت الأسبوع في الأسبوع
+const REC_MAX = 180;      // أطول تسجيل بالثواني
+
+/* تسجيلات الطالب على جهازه (IndexedDB)، آخر ٦ فقط */
+const IDB = () => new Promise((res, rej) => { const r = indexedDB.open('fp_mihrab', 1); r.onupgradeneeded = () => r.result.createObjectStore('takes', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+async function tx(mode, fn) { const db = await IDB(); return new Promise((res, rej) => { const t = db.transaction('takes', mode), s = t.objectStore('takes'); const out = fn(s); t.oncomplete = () => res(out?.result ?? out); t.onerror = () => rej(t.error); }); }
+const listTakes = async (pn) => { try { const all = await tx('readonly', (s) => s.getAll()); return (all || []).filter((x) => x.pn === pn).sort((a, b) => b.at.localeCompare(a.at)); } catch { return []; } };
+const putTake = (t) => tx('readwrite', (s) => s.put(t)).catch(() => {});
+const delTake = (id) => tx('readwrite', (s) => s.delete(id)).catch(() => {});
+
+/**
+ * ctx: { me, toast, confirmBox, onVoiced(sec), nominate(blob, meta) → Promise, myNoms() → Promise<[{at}]>, weekFrom: iso, onClose }
+ */
+export function mountMihrab(ctx) {
+  const me = ctx.me;
+  const ov = document.createElement('div'); ov.className = 'car-ov mh'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'المحراب');
+  document.body.appendChild(ov); document.documentElement.classList.add('car-on');
+  const P = { rv: 'mosque', wet: 0.4, vol: 0.85, hp: false, ...loadP() };
+  let ac = null, stream = null, ch = null, vol = null, an = null, raf = 0, t0 = 0, voiced = 0, lastT = 0, rec = null, recT0 = 0, recTimer = 0, takes = [], dead = false, lock = null, playing = null, credited = 0;
+  const fx = () => ({ ...SFX.PRESETS[P.rv === 'room' ? 'natural' : P.rv === 'hall' ? 'hall' : P.rv === 'dome' ? 'dome' : 'mosque'].fx, rv: P.rv, wet: P.wet, nr: 0.35 });
+  const $ = (q) => ov.querySelector(q);
+
+  function setup() {
+    ov.innerHTML = `<div class="car-setup">
+      <div class="car-hd"><h2>🕌 المحراب</h2><button type="button" class="car-x" id="mhX" aria-label="إغلاق">✕</button></div>
+      <p class="car-note">اتلُ بصوتك واسمعه مباشرة في السماعة وكأنك في مسجد. سجّل تلاوتك واسمعها، ورشّح أجملها لصوت الأسبوع. وتُحتسب دقائق تلاوتك همّة.</p>
+      <div class="mh-hp"><div class="mh-hp-ic">🎧</div><div><b>ضع السماعة أولاً</b><small>بدون سماعة يعود الصوت من مكبر الجوال إلى الميكروفون فيحدث صفير. والسماعة السلكية أفضل: سماعات البلوتوث تؤخر صوتك قليلاً.</small></div></div>
+      <label class="mh-ok"><input type="checkbox" id="mhHp" ${P.hp ? 'checked' : ''}> وضعتُ السماعة</label>
+      <button type="button" class="car-go" id="mhGo" ${P.hp ? '' : 'disabled'}>▶ ادخل المحراب</button>
+      <div id="mhTakes"></div></div>`;
+    $('#mhX').onclick = destroy;
+    $('#mhHp').onchange = (e) => { P.hp = e.target.checked; saveP(P); $('#mhGo').disabled = !P.hp; };
+    $('#mhGo').onclick = start;
+    paintTakes();
+  }
+
+  async function start() {
+    const b = $('#mhGo'); b.disabled = true; b.textContent = '…';
+    ac = SFX.unlock();
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1, latency: 0 } });
+    } catch (e) { b.disabled = false; b.textContent = '▶ ادخل المحراب'; ctx.toast?.('🎙️ اسمح للموقع باستخدام الميكروفون: ' + (e.message || '')); return; }
+    try { if (ac.state !== 'running') await ac.resume(); } catch {}
+    const src = ac.createMediaStreamSource(stream);
+    ch = await SFX.chain(ac, fx(), { live: true });
+    vol = ac.createGain(); vol.gain.value = P.vol;
+    an = ac.createAnalyser(); an.fftSize = 1024;
+    src.connect(ch.input); ch.out.connect(vol).connect(ac.destination); ch.dry.connect(an);
+    try { lock = await navigator.wakeLock?.request('screen'); } catch {}
+    t0 = performance.now(); lastT = t0; voiced = 0; credited = 0;
+    run();
+  }
+
+  function run() {
+    ov.innerHTML = `<div class="car-run mh-run">
+      <div class="car-top"><span id="mhT">⏱ ٠:٠٠</span><span id="mhV">🌟 تلاوتك: ٠ دقيقة</span></div>
+      <div class="mh-orb" id="mhOrb"><i>🕌</i></div>
+      <canvas class="mh-wave" id="mhWave" width="600" height="120"></canvas>
+      <div class="mh-places">${['room', 'hall', 'mosque', 'dome'].map((k) => `<button type="button" data-pl="${k}" class="${P.rv === k ? 'on' : ''}">${SFX.PLACES[k].ic} ${SFX.PLACES[k].t}</button>`).join('')}</div>
+      <label class="mh-sl">🕌 مقدار الصدى<input type="range" id="mhW" min="0" max="100" value="${Math.round(P.wet * 100)}"></label>
+      <label class="mh-sl">🔊 صوتك في السماعة<input type="range" id="mhVol" min="0" max="150" value="${Math.round(P.vol * 100)}"></label>
+      <div class="car-btns"><button type="button" class="car-b rec" id="mhRec">⏺ سجّل</button><button type="button" class="car-b end" id="mhEnd">⏹ اخرج</button></div>
+      <div id="mhTakes"></div></div>`;
+    ov.querySelectorAll('[data-pl]').forEach((b) => (b.onclick = () => { P.rv = b.dataset.pl; saveP(P); ch.set(fx()); ov.querySelectorAll('[data-pl]').forEach((x) => x.classList.toggle('on', x === b)); }));
+    $('#mhW').oninput = (e) => { P.wet = +e.target.value / 100; saveP(P); ch.set(fx()); };
+    $('#mhVol').oninput = (e) => { P.vol = +e.target.value / 100; saveP(P); vol.gain.setTargetAtTime(P.vol, ac.currentTime, 0.02); };
+    $('#mhRec').onclick = () => (rec ? stopRec() : startRec());
+    $('#mhEnd').onclick = stop;
+    paintTakes();
+    const cv = $('#mhWave'), g = cv.getContext('2d'), data = new Uint8Array(an.fftSize), orb = $('#mhOrb');
+    const loop = () => {
+      if (dead || !an) return;
+      an.getByteTimeDomainData(data);
+      let s = 0; for (let i = 0; i < data.length; i++) { const v = (data[i] - 128) / 128; s += v * v; }
+      const rms = Math.sqrt(s / data.length), now = performance.now();
+      if (rms > 0.035) voiced += Math.min(0.25, (now - lastT) / 1000);
+      lastT = now;
+      orb.style.transform = `scale(${1 + Math.min(0.35, rms * 3)})`;
+      orb.classList.toggle('on', rms > 0.035);
+      g.clearRect(0, 0, cv.width, cv.height); g.lineWidth = 3; g.strokeStyle = '#4ade80'; g.beginPath();
+      for (let i = 0; i < data.length; i += 4) { const x = (i / data.length) * cv.width, y = cv.height / 2 + ((data[i] - 128) / 128) * cv.height * 0.9; i ? g.lineTo(x, y) : g.moveTo(x, y); }
+      g.stroke();
+      const t = $('#mhT'); if (t) t.textContent = `⏱ ${mmss((now - t0) / 1000)}${rec ? `، 🔴 ${mmss((now - recT0) / 1000)}` : ''}`;
+      const v = $('#mhV'); if (v) v.textContent = `🌟 تلاوتك: ${ar(Math.floor(voiced / 60))} ${Math.floor(voiced / 60) > 2 && Math.floor(voiced / 60) < 11 ? 'دقائق' : 'دقيقة'}`;
+      // تُرسل دقائق التلاوة الفعلية همّةً كل دقيقة
+      if (voiced - credited >= 60) { const n = Math.floor((voiced - credited) / 60) * 60; credited += n; ctx.onVoiced?.(n); }
+      raf = requestAnimationFrame(loop);
+    };
+    loop();
+  }
+
+  function startRec() {
+    try {
+      const dst = ac.createMediaStreamDestination(); ch.dry.connect(dst);
+      const mt = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || '';
+      const r = new MediaRecorder(dst.stream, mt ? { mimeType: mt, audioBitsPerSecond: 48000 } : undefined), parts = [];
+      r.ondataavailable = (e) => e.data?.size && parts.push(e.data);
+      r.onstop = async () => {
+        try { ch.dry.disconnect(dst); } catch {}
+        const dur = (performance.now() - recT0) / 1000;
+        if (dur < 3) { ctx.toast?.('التسجيل قصير جداً.'); return; }
+        const t = { id: 't' + Date.now().toString(36), pn: me.id, at: new Date().toISOString(), dur: Math.round(dur), fx: fx(), blob: new Blob(parts, { type: r.mimeType || 'audio/webm' }) };
+        await putTake(t);
+        const all = await listTakes(me.id); for (const x of all.slice(6)) await delTake(x.id);
+        ctx.toast?.('حُفظ تسجيلك على جهازك ✓'); paintTakes();
+      };
+      r.start(1000); rec = r; recT0 = performance.now();
+      recTimer = setTimeout(stopRec, REC_MAX * 1000);
+      const b = $('#mhRec'); b.textContent = '⏹ أوقف التسجيل'; b.classList.add('on');
+    } catch (e) { ctx.toast?.('تعذّر التسجيل: ' + e.message); }
+  }
+  function stopRec() { clearTimeout(recTimer); if (rec && rec.state !== 'inactive') rec.stop(); rec = null; const b = $('#mhRec'); if (b) { b.textContent = '⏺ سجّل'; b.classList.remove('on'); } }
+
+  async function paintTakes() {
+    const h = $('#mhTakes'); if (!h) return;
+    takes = await listTakes(me.id);
+    let noms = []; try { noms = (await ctx.myNoms?.()) || []; } catch {}
+    const wk = noms.filter((x) => x.at >= (ctx.weekFrom || '')), left = Math.max(0, NOM_WEEK - wk.length), nomd = new Set(noms.map((x) => x.take));
+    if (!takes.length) { h.innerHTML = ''; return; }
+    h.innerHTML = `<div class="mh-takes"><b>📼 تسجيلاتي (على جهازي)</b><small>ترشيحاتك لصوت الأسبوع: يتبقى ${ar(left)} من ${ar(NOM_WEEK)} هذا الأسبوع</small>
+      ${takes.map((t, i) => `<div class="mh-take"><span>${esc(ar(new Date(t.at).toLocaleString('ar', { weekday: 'short', hour: 'numeric', minute: '2-digit' })))}<small>${mmss(t.dur)} · ${SFX.PLACES[t.fx?.rv]?.ic || ''} ${esc(SFX.PLACES[t.fx?.rv]?.t || '')}</small></span>
+        <button type="button" data-tp="${i}">▶</button>${nomd.has(t.id) ? '<em>✓ رُشّح</em>' : `<button type="button" data-tn="${i}" ${left ? '' : 'disabled'}>📤 رشّح</button>`}<button type="button" data-td="${i}" aria-label="حذف">🗑</button></div>`).join('')}</div>`;
+    h.querySelectorAll('[data-tp]').forEach((b) => (b.onclick = async () => {
+      SFX.unlock();
+      const t = takes[+b.dataset.tp];
+      if (playing?.b === b && !playing.p.paused) { playing.p.pause(); b.textContent = '▶'; return; }
+      playing?.p.dispose(); if (playing?.b) playing.b.textContent = '▶';
+      if (ch && vol) vol.gain.setTargetAtTime(0, ac.currentTime, 0.02); // لا يختلط صوتك المباشر بالتسجيل
+      const p = SFX.player(t.blob, t.fx); playing = { p, b };
+      p.onended = () => { b.textContent = '▶'; if (ch && vol) vol.gain.setTargetAtTime(P.vol, ac.currentTime, 0.05); };
+      b.textContent = '⏸'; try { await p.play(); } catch (e) { b.textContent = '▶'; ctx.toast?.('تعذّر التشغيل'); }
+    }));
+    h.querySelectorAll('[data-td]').forEach((b) => (b.onclick = async () => { await delTake(takes[+b.dataset.td].id); paintTakes(); }));
+    h.querySelectorAll('[data-tn]').forEach((b) => (b.onclick = () => nominate(takes[+b.dataset.tn])));
+  }
+
+  function nominate(t) {
+    const S = getSurahs();
+    const box = document.createElement('div'); box.className = 'mh-sheet';
+    box.innerHTML = `<div><h3>📤 رشّح لصوت الأسبوع</h3><p class="small">يصل تسجيلك لمعلمك فيستمع إليه، وقد يختاره «صوت الأسبوع» فيسمعه كل الطلاب.</p>
+      <label>ماذا قرأت؟<select id="mhSu"><option value="">اختر السورة</option>${S.map((x, i) => `<option value="${i + 1}">${ar(i + 1)}. ${esc(x.name)}</option>`).join('')}</select></label>
+      <div class="row"><button type="button" class="car-go" id="mhSend">📤 أرسل</button><button type="button" class="car-b" id="mhCancel">إلغاء</button></div></div>`;
+    ov.appendChild(box);
+    box.querySelector('#mhCancel').onclick = () => box.remove();
+    box.querySelector('#mhSend').onclick = async (e) => {
+      const su = +box.querySelector('#mhSu').value || 0, b = e.currentTarget;
+      b.disabled = true; b.textContent = '…';
+      try { await ctx.nominate(t.blob, { take: t.id, dur: t.dur, fx: t.fx, surah: su }); box.remove(); ctx.toast?.('وصل ترشيحك لمعلمك 🎙️'); paintTakes(); }
+      catch (x) { b.disabled = false; b.textContent = '📤 أرسل'; ctx.toast?.('تعذّر الإرسال: ' + (x.code || x.message)); }
+    };
+  }
+
+  function stop() {
+    stopRec(); cancelAnimationFrame(raf);
+    if (voiced - credited >= 20) ctx.onVoiced?.(Math.round(voiced - credited)); // ما بقي من الدقيقة الأخيرة
+    credited = voiced;
+    ctx.onSession?.(Math.round(voiced));
+    try { stream?.getTracks().forEach((x) => x.stop()); } catch {}
+    try { ch?.dispose(); vol?.disconnect(); an?.disconnect(); } catch {}
+    stream = ch = vol = an = null;
+    try { lock?.release(); } catch {} lock = null;
+    if (!dead) setup();
+  }
+  function destroy() {
+    if (dead) return;
+    if (stream) stop();
+    dead = true; playing?.p.dispose();
+    document.documentElement.classList.remove('car-on'); ov.remove(); ctx.onClose?.();
+  }
+  setup();
+  return { destroy, el: ov };
+}

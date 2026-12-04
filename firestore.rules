@@ -116,6 +116,20 @@ service cloud.firestore {
         allow write: if isTeacher();
       }
     }
+    // 🕌 ترشيحات «المحراب» لصوت الأسبوع: يرسلها الطالب، ويقرؤها المعلم وصاحبها
+    match /voiceNoms/{id} {
+      allow read: if isTeacher() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && isStudent(request.resource.data.pn)
+        && request.resource.data.keys().hasOnly(['pn', 'name', 'classId', 'className', 'take', 'dur', 'fx', 'surah', 'uid', 'at', 'mime', 'parts'])
+        && request.resource.data.parts is int && request.resource.data.parts <= 4;
+      allow delete: if isTeacher();
+      match /audio/{k} {
+        allow read: if isTeacher() || (signedIn() && get(/databases/$(database)/documents/voiceNoms/$(id)).data.uid == request.auth.uid);
+        allow create: if signedIn() && get(/databases/$(database)/documents/voiceNoms/$(id)).data.uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['b64']) && request.resource.data.b64 is string;
+        allow delete: if isTeacher();
+      }
+    }
     // التنبيهات: يكتبها المعلم، ويقرؤها الطلاب في جرس الموقع
     match /notifs/{id} {
       allow read: if signedIn();

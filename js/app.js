@@ -55,7 +55,7 @@ function voiceWk(v) {
 /* ---- إعلانات غنية: ألبوم صور، ورسالة صوتية، وزر ينقل الطالب ---- */
 /* أقسام المعلم: [المفتاح، الاسم، الرمز، رئيسي في شريط الجوال] */
 const TNAV = [['home', 'لوحة اليوم', '🏠', 1], ['subs', 'الواجبات والتسليم', '📥', 1], ['watch', 'المتابعة', '👀', 1], ['honor', 'لوحة الشرف', '🏆', 1],
-  ['comp', 'التحديات والمسابقات', '⚔️'], ['shop', 'المتجر والمكافآت', '🛍️'], ['qasr', 'أرض المقرأة', '🏰'], ['waqf', 'وقف المقرأة', '🕌'], ['car', 'وضع السيارة', '🚗'],
+  ['comp', 'التحديات والمسابقات', '⚔️'], ['shop', 'المتجر والمكافآت', '🛍️'], ['qasr', 'أرض المقرأة', '🏰'], ['waqf', 'وقف المقرأة', '🕌'], ['car', 'وضع السيارة', '🚗'], ['mihrab', 'المحراب', '🎧'],
   ['ann', 'الإعلانات', '📢'], ['fb', 'رأيك يهمنا', '💬'], ['reports', 'التقارير', '📊'], ['settings', 'الإعدادات', '⚙️']];
 /* أقسام «الواجبات والتسليم» الداخلية: [المفتاح، الاسم، الرمز] */
 const TSUB = [['subs', 'التسليمات', '📥'], ['tasks', 'الواجبات', '📝'], ['people', 'الصفوف والطلاب', '👥'], ['errors', 'الأخطاء والدرجات', '🎯'], ['iqra', 'اقرأ وارتقِ', '📖'], ['play', 'العب وتعلّم', '🎮']];
@@ -110,6 +110,7 @@ const looksMap = (d) => { const m = {}; Object.values(d || {}).forEach((v) => { 
 import { computeBoard, boardHtml, rankBadge, computeMonth, computeRange, monthTitle, monthWins, subScore } from './leaderboard.js';
 import { visibleTo as qasrVisible } from './qasr.js';
 import { carVisible } from './car.js';
+import * as SFX from './sfx.js';
 import { ORD_CATS, ORD_MODES, normOrd, orderCerts, placeText, placeShort, placeTitle } from './certorder.js';
 import { downloadCertificatePNG, downloadCertificatesPDF, renderCertificate, setCertSigners, CERT_SIGN_DEFAULT, CERT_OPT_DEFAULT, CERT_OPT_LABELS, certOpt, loadCertCfg, certCode } from './certificate.js';
 import { CATS, defaultCatalog, mergeCatalog, findErr, makeMark, deduction, gradeFrom } from './errors.js';
@@ -173,6 +174,22 @@ function whenModalFree(fn) {
   ob.observe(m, { attributes: true, attributeFilter: ['hidden'] });
 }
 function closeModal() { $('#modal').hidden = true; $('#modalBody').innerHTML = ''; }
+/** 🎚️ ضبط تحسين الصوت مع المعاينة (قبل/بعد). يعيد الإعدادات، أو null إن أُغلقت النافذة */
+function openFxEditor(getSrc, fx, { title = '🎚️ تحسين الصوت', sub = '', ok = '💾 احفظ' } = {}) {
+  return new Promise((res) => {
+    let ed = null, done = false;
+    const fin = (v) => { if (done) return; done = true; ob.disconnect(); ed?.stop(); res(v); };
+    const m = $('#modal'), ob = new MutationObserver(() => { if (m.hidden) fin(null); });
+    openModal(`<div class="stack"><h2 style="margin:0">${title}</h2>${sub ? `<p class="small muted" style="margin:0">${sub}</p>` : ''}
+      ${SFX.editorHtml(fx || SFX.PRESETS.natural.fx)}
+      <p class="small muted" style="margin:0">💡 التسجيل الأصلي يبقى كما هو، والتحسين يُطبَّق عند الاستماع فقط، ويمكنك تعديله لاحقاً.</p>
+      <div class="row"><button class="btn primary" type="button" id="fxOk">${ok}</button><button class="btn" type="button" data-close>إلغاء</button></div></div>`, (b) => {
+      ed = SFX.wireEditor(b, getSrc, fx || SFX.PRESETS.natural.fx);
+      $('#fxOk', b).onclick = () => { const v = ed.get(); fin(v); closeModal(); };
+    });
+    ob.observe(m, { attributes: true, attributeFilter: ['hidden'] });
+  });
+}
 $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal' || e.target.closest('[data-close]')) closeModal(); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); });
 setChBoost((day) => boostX(day, 'ch'));
@@ -1493,7 +1510,8 @@ function viewStudent(app) {
         if (au[i] && !au[i].paused) { au[i].pause(); b.textContent = '▶ استمع'; return; }
         b.disabled = true; b.textContent = '…';
         try {
-          if (!au[i]) { const d = await store.getVoiceAudio(v.id); if (!d) throw new Error('غير متاح'); au[i] = new Audio(`data:${d.mime};base64,${d.b64}`); au[i].onended = () => { b.textContent = '▶ استمع'; }; }
+          if (v.fx) SFX.unlock(); // آيفون: يُفتح الصوت عند الضغطة نفسها
+          if (!au[i]) { const d = await store.getVoiceAudio(v.id); if (!d) throw new Error('غير متاح'); const u = `data:${d.mime};base64,${d.b64}`; au[i] = v.fx && SFX.fxOn(v.fx) ? SFX.player(u, v.fx) : new Audio(u); au[i].onended = () => { b.textContent = '▶ استمع'; }; }
           await au[i].play(); b.textContent = '⏸ إيقاف';
         } catch (x) { toast('تعذر التشغيل: ' + x.message); b.textContent = '▶ استمع'; }
         b.disabled = false;
@@ -2371,6 +2389,7 @@ function viewStudent(app) {
       if (FEAT.waqf.on) store.getWaqfDon().then((d) => import('./qasr.js').then((m) => { FEAT.waqf.sum = m.waqfSum(w, d).sum; paintFeat(); })).catch(() => {});
     }).catch(() => {});
     // 🚗 وضع السيارة: لمن اختارهم المعلم
+    store.getMihrabCfg().then((c) => { FEAT.mihrab = { on: carVisible(c, me.id, me.classId) }; paintFeat(); }).catch(() => { FEAT.mihrab = { on: false }; paintFeat(); });
     store.getCarCfg().then((c) => { const on = carVisible(c, me.id, me.classId); FEAT.car = { on, reciter: c?.reciter || '' }; paintFeat(); const cta = $('#carCta', app); if (cta) cta.hidden = !on; }).catch(() => { FEAT.car = { on: false }; paintFeat(); });
     store.getPlay(me.id).then((st) => { FEAT.stars = Object.values(st?.st || {}).reduce((n, r) => n + ['t1', 't2', 't3'].filter((k) => r?.[k]).length, 0); paintFeat(); }).catch(() => {});
     store.getPlayCfg().then((c) => { const on = !!c && (c.mode === 'all' || (c.mode === 'classes' && (c.classes || []).includes(me.classId)) || (c.mode === 'pns' && (c.pns || []).includes(me.id))); FEAT.playOk = true; paintFeat(); if (on !== playOn) { playOn = on; if ($('#stBody', app) && !offPlay) draw(); } }).catch(() => {});
@@ -2483,7 +2502,7 @@ function viewStudent(app) {
         <div class="kpi"><b>${ar(data.subs.length)}</b><span>مرات التسميع</span></div>
         <div class="kpi" id="kpiStreak" title="تُحسب الأيام التي سمّعت فيها واجباً أو تدرّبت دقيقة فأكثر"><b>🔥 ${ar(streak)}</b><span>أيام متتالية</span></div>
       </div>
-      <div class="feat f4" id="featT"></div>
+      <div class="feat f5" id="featT"></div>
       ${RW ? (() => { const nAch = Object.values(RW.ach || {}).filter(Boolean).length, nOwn = (RW.owned || []).length; return `<button type="button" class="rw-kpi${tab === 'rewards' ? ' on' : ''}" id="rwKpi">
         <span class="rw-kpi-ic" aria-hidden="true">🏅</span><span class="rw-kpi-tx"><b>خزانتي</b><small>${nAch ? `${ar(nAch)} ${nAch === 1 ? 'وسام' : 'أوسمة'}` : 'لا أوسمة بعد'} · ${nOwn ? `${ar(nOwn)} من المتجر` : 'المتجر بانتظارك 🛍️'}</small></span>
         <span class="rw-kpi-c">🪙 ${ar(myCoins())}</span><span class="rw-kpi-go" aria-hidden="true">←</span></button>`; })() : ''}
@@ -2710,6 +2729,7 @@ function viewStudent(app) {
       { k: 'play', ic: '🎮', t: 'العب وتعلّم', on: playOn, sub: FEAT.stars ? `⭐ ${ar(FEAT.stars)} ${FEAT.stars === 1 ? 'نجمة' : FEAT.stars === 2 ? 'نجمتان' : FEAT.stars <= 10 ? 'نجوم' : 'نجمة'}` : 'تعلّم بالألعاب' },
       { k: 'qasr', ic: '🏰', t: 'قصري', on: !!FEAT.qasr?.on, sub: FEAT.qasr?.gifts ? `🎁 ${ar(FEAT.qasr.gifts)} ${FEAT.qasr.gifts === 1 ? 'دعابة جديدة' : FEAT.qasr.gifts === 2 ? 'دعابتان' : 'جديدة'}` : FEAT.qasr?.lv == null ? 'اختر أرضك' : `المرحلة ${ar(FEAT.qasr.lv)} من ١٢`, p: FEAT.qasr?.lv != null ? FEAT.qasr.lv / 12 : null },
       { k: 'car', ic: '🚗', t: 'وضع السيارة', on: !!FEAT.car?.on, sub: 'راجع بصوتك' },
+      { k: 'mihrab', ic: '🕌', t: 'المحراب', on: !!FEAT.mihrab?.on, sub: 'اسمع صوتك بالصدى' },
       { k: 'waqf', ic: (W?.type === 'masjid' ? '🕌' : W?.type === 'water' ? '💧' : W?.type === 'lib' ? '📚' : '📖'), t: W?.type && W.type !== 'mushaf' ? 'الوقف' : 'وقف المصاحف', on: !!FEAT.waqf?.on, sub: W?.status === 'delivered' ? '✅ تمّ الوقف' : done != null ? `${ar(done)} من ${ar(units)}` : 'شارك بعملاتك', p: done != null && units ? done / units : null },
     ];
     host.innerHTML = T.map((x) => { const isNew = x.on && !pref.get('featSeen_' + x.k + '_' + me.id, false);
@@ -2719,6 +2739,7 @@ function viewStudent(app) {
       if (!x.on) { toast(`${x.ic} ${x.t}: قريباً بإذن الله`); return; }
       pref.set('featSeen_' + k + '_' + me.id, true);
       if (k === 'car') { openCar(); paintFeat(); return; }
+      if (k === 'mihrab') { openMihrab(); paintFeat(); return; }
       if (k === 'play') tab = 'play'; else { tab = 'qasr'; qasrView = k === 'qasr' ? 'mine' : 'waqf'; }
       draw(); setTimeout(() => $('#stBody', app)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
     }));
@@ -2991,6 +3012,32 @@ function viewStudent(app) {
     pref.set(carKey(), [{ s: m.s, a: m.a, w: m.w || o?.w || '', n: (o?.n || 0) + 1, t: Date.now() }, ...L.filter((x) => x !== o)].slice(0, 60));
   }
   const carHit = ({ s: s0, a }) => { const L = pref.get(carKey(), []); if (L.some((x) => x.s === s0 && x.a === a)) pref.set(carKey(), L.filter((x) => !(x.s === s0 && x.a === a))); };
+  /* --- 🕌 المحراب --- */
+  let mhComp = null;
+  /** دقائق التلاوة الفعلية في المحراب: همّة كدقائق التدريب (لا تحتاج تعرّف الكلام) */
+  function earnMihrab(sec) {
+    try {
+      const day = riyadhDay(), before = hmTotal(day), r = earnHimma(me.id, day, { surah: 0, duration: sec }, false, HMS ? before : null);
+      if (sec >= 60) logAct('practice', sec);
+      if (!r.pts) return;
+      hmEnqueue(day, { ...r, secs: sec });
+      HS.pts += r.pts; paintHmBar();
+      toast(`🌟 +${ar(r.pts)} همّة من دقائق المحراب`);
+    } catch (e) { console.warn('mihrab himma', e); }
+  }
+  function openMihrab() {
+    if (mhComp) return;
+    mhComp = {};
+    import('./mihrab.js').then((m) => {
+      mhComp = m.mountMihrab({
+        me, toast, confirmBox, weekFrom: weekRange(0).from,
+        onVoiced: earnMihrab,
+        myNoms: () => store.listMyVoiceNoms(me.id),
+        nominate: (blob, meta) => store.addVoiceNom({ ...meta, pn: me.id, name: me.name, classId: me.classId, className: data.classes?.find((c) => c.id === me.classId)?.name || '' }, blob),
+        onClose: () => { mhComp = null; },
+      });
+    }).catch((e) => { mhComp = null; toast('تعذّر فتح المحراب: ' + e.message); });
+  }
   function openCar() {
     if (carComp) return;
     carComp = {};
@@ -3035,7 +3082,7 @@ function viewStudent(app) {
   }
 
   load();
-  return { destroy: () => { comp?.destroy(); carComp?.destroy?.(); offNotifs?.(); offInstall?.(); offHero?.(); offLive?.(); stopCheer(); } };
+  return { destroy: () => { comp?.destroy(); carComp?.destroy?.(); mhComp?.destroy?.(); offNotifs?.(); offInstall?.(); offHero?.(); offLive?.(); stopCheer(); } };
 }
 
 async function studentLogin(app, msg = '') {
@@ -3466,6 +3513,7 @@ function viewTeacher(app) {
       qasr: ['تجوّل في القصور وزرها، والدعابات'],
       waqf: ['الوقف الحقيقي بعملات الطلاب'],
       car: ['مراجعة صوتية، وصوت «أعِد»'],
+      mihrab: ['يسمع الطالب صوته بصدى المسجد'],
       iqra: [badgeVal.iqra ? `${badgeVal.iqra} بانتظار مراجعتك` : 'خطة الضعاف في القراءة', badgeVal.iqra ? 1 : 0, 'r'],
       play: ['دروس المنهج على شكل ألعاب', 0, ''],
       errors: ['أكثر الأخطاء ودرجاتها'],
@@ -3561,7 +3609,7 @@ function viewTeacher(app) {
       }
     }
     if (tab !== 'home') { const h = $('#tHero', app); if (h) h.innerHTML = ''; }
-    ({ home: drawHome, subs: drawSubs, watch: drawWatch, tasks: drawTasks, people: drawPeople, ann: drawAnn, errors: drawErrors, honor: drawHonorT, comp: drawCompT, shop: drawShopTab, qasr: drawQasrTab, waqf: drawWaqfTab, car: drawCarTab, iqra: drawIqraT, play: drawPlayT, fb: drawFb, reports: drawReports, settings: drawSettings })[tab](body);
+    ({ home: drawHome, subs: drawSubs, watch: drawWatch, tasks: drawTasks, people: drawPeople, ann: drawAnn, errors: drawErrors, honor: drawHonorT, comp: drawCompT, shop: drawShopTab, qasr: drawQasrTab, waqf: drawWaqfTab, car: drawCarTab, mihrab: drawMihrabTab, iqra: drawIqraT, play: drawPlayT, fb: drawFb, reports: drawReports, settings: drawSettings })[tab](body);
     sectionize(body);
   }
 
@@ -5453,6 +5501,31 @@ function viewTeacher(app) {
     body.innerHTML = '<div class="stack" id="qasrHost"></div>';
     import('./qasr.js').then((m) => { const qh = $('#qasrHost', body); if (qh) m.mountQasrTeacher(qh, qasrTctx('waqf')); }).catch((e) => { body.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`; });
   }
+  /* --- 🕌 المحراب: من يراه --- */
+  async function drawMihrabTab(body) {
+    body.innerHTML = '<div class="card stack car-adm" style="gap:10px;margin-bottom:16px" id="mhT"></div>';
+    const host = $('#mhT', body);
+    let c = {}; try { c = (await store.getMihrabCfg()) || {}; } catch {}
+    c = { mode: 'none', pns: [], classes: [], ...c };
+    const nm = (pn) => D.students.find((x) => x.id === pn)?.name || pn;
+    const save = async () => { try { await store.setMihrabCfg({ mode: c.mode, pns: c.pns, classes: c.classes }); toast('حُفظ ✓'); } catch (e) { toast('تعذّر الحفظ: ' + (e.code || e.message)); } paint(); };
+    const pick = () => pickStudents(c.pns, (L) => { c.pns = L; save(); }, 'من يرى المحراب؟');
+    const paint = () => {
+      if (!host.isConnected) return;
+      const n = c.mode === 'all' ? D.students.length : c.mode === 'pns' ? c.pns.length : c.mode === 'classes' ? D.students.filter((x) => c.classes.includes(x.classId)).length : 0;
+      host.innerHTML = `<div class="row" style="justify-content:space-between"><h3 style="margin:0">🕌 المحراب</h3><span class="pill ${c.mode === 'none' ? 'mute' : 'ok'}">${c.mode === 'none' ? 'مخفي' : `يراه ${ar(n)} طالباً`}</span></div>
+        <p class="small muted" style="margin:0">يضع الطالب السماعة ويتلو، فيسمع صوته مباشرة بصدى المسجد (غرفة، قاعة، مسجد، مسجد كبير)، ويتحكم في مقدار الصدى وارتفاع صوته. يسجّل تلاوته ويسمعها على جهازه، ويرشّح أجملها لصوت الأسبوع (مرتين في الأسبوع)، فتظهر لك في بطاقة «صوت الأسبوع» في التحديات والمسابقات. وتُحتسب دقائق تلاوته الفعلية همّةً كدقائق التدريب.</p>
+        <b class="small">من يرى هذه الميزة؟</b>
+        <div class="chips">${[['all', '👥 الجميع'], ['pns', '🎯 طلاب معيّنون'], ['classes', '🏫 صفوف'], ['none', '🚫 لا أحد']].map(([k, t]) => `<button type="button" data-mm="${k}" class="${c.mode === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+        ${c.mode === 'pns' ? `<div class="row" style="gap:6px;flex-wrap:wrap">${c.pns.slice(0, 12).map((p) => `<span class="pill">${esc(nm(p))}</span>`).join('')}${c.pns.length > 12 ? `<span class="pill mute">+ ${ar(c.pns.length - 12)}</span>` : ''}<button class="btn sm" type="button" id="mhPk">${c.pns.length ? '✏️ تعديل الطلاب' : '➕ اختر الطلاب'}</button></div>` : ''}
+        ${c.mode === 'classes' ? `<div class="row" style="gap:10px;flex-wrap:wrap">${D.classes.map((k) => `<label class="row small" style="gap:5px"><input type="checkbox" data-mc="${esc(k.id)}" ${c.classes.includes(k.id) ? 'checked' : ''}> ${k.guest ? '🧳 ' : ''}${esc(k.name)}</label>`).join('')}</div>` : ''}
+        <p class="small muted" style="margin:0">🎧 يحتاج الطالب سماعة (والسلكية أفضل)، ويظهر له تنبيه بذلك قبل البدء.</p>`;
+      $$('[data-mm]', host).forEach((b) => (b.onclick = () => { c.mode = b.dataset.mm; if (c.mode === 'pns' && !c.pns.length) { paint(); return pick(); } save(); }));
+      const pk = $('#mhPk', host); if (pk) pk.onclick = pick;
+      $$('[data-mc]', host).forEach((i) => (i.onchange = () => { c.classes = i.checked ? [...new Set([...c.classes, i.dataset.mc])] : c.classes.filter((x) => x !== i.dataset.mc); save(); }));
+    };
+    paint();
+  }
   function drawCarTab(body) { body.innerHTML = '<div class="card stack car-adm" style="gap:10px;margin-bottom:16px" id="carT"></div>'; drawCarT($('#carT', body)); }
   let offQasrT = null;
   /** احتفالات الخريطة من بيانات المعلم الحالية (كما تُنشر للطلاب) */
@@ -6357,14 +6430,16 @@ function viewTeacher(app) {
 
   /* صوت الأسبوع: تختار الأسبوع، فيقترح الموقع أفضل تسميعاته، وتسمع وتختار؛ ومعه أرشيف الأصوات السابقة */
   let voiceWeek = 0, voiceAu = null;
-  const playAudio = (getter) => async (e) => {
+  const playAudio = (getter, fx = null) => async (e) => {
     const b = e.currentTarget, label = b.textContent;
     if (voiceAu && !voiceAu.paused && voiceAu._b === b) { voiceAu.pause(); b.textContent = label.replace('⏸ إيقاف', '🔊 استمع'); return; }
     voiceAu?.pause();
+    const F = typeof fx === 'function' ? fx() : fx;
+    if (F) SFX.unlock();
     try {
       b.disabled = true;
       const src = await getter(); if (!src) { toast('التسجيل غير متاح.'); return; }
-      voiceAu = new Audio(src); voiceAu._b = b; voiceAu.onended = () => { b.textContent = '🔊 استمع'; };
+      voiceAu = F && SFX.fxOn(F) ? SFX.player(src, F) : new Audio(src); voiceAu._b = b; voiceAu.onended = () => { b.textContent = '🔊 استمع'; };
       await voiceAu.play(); b.textContent = '⏸ إيقاف';
     } catch (x) { toast('تعذر التشغيل: ' + (x.code || x.message)); } finally { b.disabled = false; }
   };
@@ -6390,9 +6465,15 @@ function viewTeacher(app) {
     const v = D.voice, vLikes = v ? Object.keys(v.likes || {}).length : 0;
     const shown = new Set([v?.id, ...[R0, R1].filter((w) => w !== voiceWk(v)).map((w) => (D.voices || []).filter((x) => voiceWk(x) === w).sort((a, b) => (b.at || '').localeCompare(a.at || ''))[0]?.id)].filter(Boolean));
     const past = (D.voices || []).filter((x) => x.id !== v?.id).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+    if (!D.voiceNoms) { D.voiceNoms = []; store.listVoiceNoms().then((L) => { D.voiceNoms = L || []; if (D.voiceNoms.length && host.isConnected) drawVoiceT(host); }).catch(() => {}); }
+    const noms = [...(D.voiceNoms || [])].sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+    const nomsHtml = noms.length ? `<details class="sp-box" open><summary><b>🕌 ترشيحات من المحراب (${ar(noms.length)})</b></summary>
+      <p class="small muted" style="margin:6px 0">سجّلها الطلاب في «المحراب» ورشّحوها لصوت الأسبوع. استمع إليها بالتحسين الذي اختاره صاحبها، واختر منها إن شئت.</p>
+      <ul class="rev-list">${noms.map((n, i) => `<li><div><b data-lk="${esc(n.pn)}">${esc(n.name || '')}</b> <span class="small muted">${esc(n.className || '')}${n.surah ? ` · سورة ${esc(surahName(n.surah))}` : ''} · ${ar(Math.floor((n.dur || 0) / 60))}:${ar(String((n.dur || 0) % 60).padStart(2, '0'))} · ${esc(timeAgo(n.at))}</span></div>
+        <div class="row" style="gap:6px"><button class="btn sm" type="button" data-np="${i}">🔊 استمع</button><button class="btn sm primary" type="button" data-nc="${i}">⭐ اختره</button><button class="btn sm ghost" type="button" data-nd="${i}">🗑</button></div></li>`).join('')}</ul></details>` : '';
     host.innerHTML = `<h3>🎙️ صوت الأسبوع</h3>
       ${v ? `<div class="voice-cur"><span class="small muted">يظهر للطلاب الآن · ${v.week ? `صوت ${esc(v.week)}` : `اختير ${esc((v.at || '').slice(0, 10))}`}</span><div><b data-lk="${esc(v.pn)}">${esc(v.name)}</b> · ${esc(v.className || '')} · ${esc(v.range || '')}</div>
-        <div class="row" style="gap:8px"><span class="small">❤️ ${ar(vLikes)} «ما شاء الله»</span><button class="btn sm" type="button" id="vCurP">🔊 استمع</button></div>
+        <div class="row" style="gap:8px"><span class="small">❤️ ${ar(vLikes)} «ما شاء الله»</span><button class="btn sm" type="button" id="vCurP">🔊 استمع</button><button class="btn sm" type="button" id="vFx">🎚️ تحسين الصوت${v.fx && SFX.fxOn(v.fx) ? ' ✓' : ''}</button></div>
         ${(D.voices || []).filter((x) => shown.has(x.id) && x.id !== v.id).map((x) => `<div class="small">ويظهر معه تحته: <b data-lk="${esc(x.pn)}">${esc(x.name)}</b> · صوت ${esc(x.week || '')}</div>`).join('')}</div>` : '<p class="small muted" style="margin:0">لم تختر صوتاً بعد.</p>'}
       <ol class="vw-steps small"><li>اختر الأسبوع.</li><li>استمع لأفضل تسميعاته (بتسجيل ودقة ٨٥٪ فأكثر).</li><li>حدّد النقاط والمكافآت، ثم اضغط «⭐ اختره».</li></ol>
       <div class="row">
@@ -6403,13 +6484,21 @@ function viewTeacher(app) {
       ${weekVoices.length ? `<div class="small">🎙️ صوت ${esc(W.name)}: ${weekVoices.map((p) => `<b data-lk="${esc(p.pn)}">${esc(p.name)}</b>${shown.has(p.id) ? ' <span class="pill ok">يظهر للطلاب الآن</span>' : ''}`).join('، ')}</div>` : ''}
       ${best.length ? `<ul class="rev-list">${best.map((x, i) => `<li${chosen.has(vk(x.pn, x.id)) ? ' class="vw-done"' : ''}><div><b data-lk="${esc(x.pn)}">${esc(stu(x.pn)?.name || x.studentName || '')}</b> <span class="small muted">${esc(className(stu(x.pn)?.classId))} · ${esc(rangeLabel(x.surah, x.from, x.to))} · ${x.percent != null ? ar(x.percent) + '٪' : ''} · ${esc((x.createdAt || '').slice(0, 10))}</span>${chosen.has(vk(x.pn, x.id)) ? ' <span class="pill ok">اختير من قبل</span>' : ''}</div>
         <div class="row" style="gap:6px"><button class="btn sm" type="button" data-vp="${i}">🔊 استمع</button>${chosen.has(vk(x.pn, x.id)) ? '' : `<button class="btn sm primary" type="button" data-vc="${i}">⭐ اختره</button>`}</div></li>`).join('')}</ul>` : `<p class="small muted" style="margin:0">${esc(why)}</p>`}
+      ${nomsHtml}
       <details class="sp-box"${past.length ? '' : ' hidden'}><summary><b>📼 الأصوات السابقة (${ar(past.length)})</b></summary>
         <ul class="rev-list" style="margin-top:8px">${past.map((p, i) => `<li><div><b data-lk="${esc(p.pn)}">${esc(p.name)}</b> <span class="small muted">${esc(p.className || '')} · ${esc(p.range || '')} · ${p.week ? esc(p.week) : esc((p.at || '').slice(0, 10))}</span>${p.likes ? ` <span class="small">❤️ ${ar(Object.keys(p.likes).length)}</span>` : ''}</div>
           <div class="row" style="gap:6px"><button class="btn sm" type="button" data-pp="${i}">🔊 استمع</button><button class="btn sm ghost" type="button" data-pr="${i}" title="يظهر للطلاب من جديد دون نقاط أو مكافآت إضافية">↺ اعرضه من جديد</button></div></li>`).join('')}</ul></details>`;
     host.querySelector('#vWeek').onchange = (e) => { voiceWeek = +e.target.value; drawVoiceT(host); };
-    const vc = host.querySelector('#vCurP'); if (vc) vc.onclick = playAudio(async () => { const d = await store.getVoiceAudio(v.id); return d && `data:${d.mime};base64,${d.b64}`; });
+    const curSrc = async () => { const d = await store.getVoiceAudio(v.id); return d && `data:${d.mime};base64,${d.b64}`; };
+    const vc = host.querySelector('#vCurP'); if (vc) vc.onclick = playAudio(curSrc, () => D.voice?.fx);
+    const vf = host.querySelector('#vFx'); if (vf) vf.onclick = async () => {
+      const f = await openFxEditor(curSrc, v.fx, { title: `🎚️ تحسين صوت ${esc(v.name)}`, sub: 'اختر قالباً أو حرّك الأشرطة، واستمع «قبل» و«بعد»، ثم احفظ ليسمعه الطلاب بالتحسين.', ok: '💾 احفظ ليسمعه الطلاب' });
+      if (!f) return;
+      try { const vv = { ...D.voice, fx: f }; await store.setVoice(vv); D.voice = vv; D.voices = (D.voices || []).map((x) => (x.id === vv.id ? vv : x)); toast('حُفظ التحسين ✓ ويسمعه الطلاب الآن.'); drawVoiceT(host); }
+      catch (x) { toast('تعذّر الحفظ: ' + (x.code || x.message)); }
+    };
     $$('[data-vp]', host).forEach((b) => (b.onclick = playAudio(async () => { const x = best[+b.dataset.vp]; const blob = await store.getAudio(x.pn, x.id); return blob && URL.createObjectURL(blob); })));
-    $$('[data-pp]', host).forEach((b) => (b.onclick = playAudio(async () => { const p = past[+b.dataset.pp]; const d = await store.getVoiceAudio(p.id); return d && `data:${d.mime};base64,${d.b64}`; })));
+    $$('[data-pp]', host).forEach((b) => (b.onclick = playAudio(async () => { const p = past[+b.dataset.pp]; const d = await store.getVoiceAudio(p.id); return d && `data:${d.mime};base64,${d.b64}`; }, () => past[+b.dataset.pp]?.fx)));
     $$('[data-pr]', host).forEach((b) => (b.onclick = async () => {
       const p = past[+b.dataset.pr];
       if (!(await confirmBox(`عرض صوت ${p.name} من جديد لكل الطلاب؟ (بلا نقاط أو مكافآت إضافية)`, 'اعرضه'))) return;
@@ -6422,15 +6511,33 @@ function viewTeacher(app) {
     }));
     $$('[data-vc]', host).forEach((b) => (b.onclick = async () => {
       const x = best[+b.dataset.vc], st = stu(x.pn); if (!st) return;
-      if (!(await confirmBox(`اختيار ${st.name} «صوت الأسبوع» (${W.name})؟`, 'اختره'))) return;
+      let blobP = null; const getBlob = () => (blobP ||= store.getAudio(x.pn, x.id));
+      const fx = await openFxEditor(async () => { const bl = await getBlob(); return bl && URL.createObjectURL(bl); }, null, { title: `⭐ ${esc(st.name)} «صوت الأسبوع»`, sub: `${esc(W.name)}: استمع وحسّن الصوت إن شئت قبل النشر.`, ok: '⭐ اعتمد وانشر' });
+      if (!fx) return;
+      publishVoice(b, st, { getBlob, sid: x.id, surah: x.surah, from: x.from, to: x.to, range: rangeLabel(x.surah, x.from, x.to), fx });
+    }));
+    // 🕌 ترشيحات المحراب
+    $$('[data-np]', host).forEach((b) => (b.onclick = playAudio(async () => { const n = noms[+b.dataset.np]; const d = await store.getVoiceNomAudio(n.id); return d && `data:${d.mime};base64,${d.b64}`; }, () => noms[+b.dataset.np]?.fx)));
+    $$('[data-nd]', host).forEach((b) => (b.onclick = async () => { const n = noms[+b.dataset.nd]; if (!(await confirmBox(`حذف ترشيح ${n.name}؟`, 'احذف'))) return; try { await store.delVoiceNom(n.id); D.voiceNoms = D.voiceNoms.filter((y) => y.id !== n.id); drawVoiceT(host); } catch (x) { toast('تعذّر: ' + (x.code || x.message)); } }));
+    $$('[data-nc]', host).forEach((b) => (b.onclick = async () => {
+      const n = noms[+b.dataset.nc], st = stu(n.pn); if (!st) return toast('الطالب غير موجود.');
+      let dP = null; const getD = () => (dP ||= store.getVoiceNomAudio(n.id));
+      const fx = await openFxEditor(async () => { const d = await getD(); return d && `data:${d.mime};base64,${d.b64}`; }, n.fx, { title: `⭐ ${esc(st.name)} «صوت الأسبوع»`, sub: 'من المحراب. التحسين الذي اختاره الطالب مضبوط مسبقاً، وعدّله إن شئت.', ok: '⭐ اعتمد وانشر' });
+      if (!fx) return;
+      const getBlob = async () => { const d = await getD(); if (!d) return null; return await (await fetch(`data:${d.mime};base64,${d.b64}`)).blob(); };
+      const ok = await publishVoice(b, st, { getBlob, sid: 'nom_' + n.id, surah: n.surah || 0, from: 0, to: 0, range: n.surah ? `سورة ${surahName(n.surah)} (من المحراب)` : 'من المحراب', fx });
+      if (ok) { store.delVoiceNom(n.id).catch(() => {}); D.voiceNoms = D.voiceNoms.filter((y) => y.id !== n.id); drawVoiceT(host); }
+    }));
+  }
+  async function publishVoice(b, st, { getBlob, sid, surah, from, to, range, fx }) {
+      const host = b.closest('#voiceT'), W = weekRange(voiceWeek), wkOf = (v) => voiceWk(v) || v?.at || '';
       b.disabled = true;
       try {
-        const blob = await store.getAudio(x.pn, x.id); if (!blob) throw new Error('التسجيل غير متاح');
+        const blob = await getBlob(); if (!blob) throw new Error('التسجيل غير متاح');
         const id = 'v' + Date.now().toString(36), at = new Date().toISOString();
         const pts = Math.max(0, Math.min(50, +$('#vPts', host).value || 0)), coins = Math.max(0, Math.min(500, +$('#vCoins', host).value || 0));
         if (!(await store.saveVoiceAudio(id, blob))) throw new Error('التسجيل طويل جداً');
-        const range = rangeLabel(x.surah, x.from, x.to);
-        const vv = { id, sid: x.id, pn: st.id, name: st.name, classId: st.classId, className: className(st.classId), surah: x.surah, from: x.from, to: x.to, range, week: W.label, wk: W.from, at, pts, likes: {} };
+        const vv = { id, sid, pn: st.id, name: st.name, classId: st.classId, className: className(st.classId), surah, from, to, range, week: W.label, wk: W.from, at, pts, likes: {}, ...(fx && SFX.fxOn(fx) ? { fx } : {}) };
         // صوت لأسبوع أقدم من الصوت الظاهر الآن: يُحفظ في الأرشيف ولا يحلّ محلّ صوت الأسبوع الأحدث
         const show = !D.voice || wkOf(D.voice) <= W.from;
         if (show) {
@@ -6446,8 +6553,8 @@ function viewTeacher(app) {
         const nid = await store.addStudentNotif(st.id, { type: 'voice', title: '🎙️ أنت «صوت الأسبوع»!', body: `اختار معلمك تلاوتك (${range}) صوتاً لـ${W.name}${show ? ' لتُسمَع في صفحة كل الطلاب' : ''}. +${ar(pts)} نقاط و${ar(coins)} 🪙 ووسام «صوت الأسبوع». ما شاء الله!`, link: './#/student', tag: 'voice-' + id }).catch(() => null);
         if (nid) sendPush(nid, st.id).catch(() => {});
         schedulePublish(); toast(show ? `صار ${st.name} «صوت الأسبوع». ما شاء الله!` : `اختير ${st.name} صوتاً لـ${W.name} (حُفظ في الأصوات السابقة، ويبقى صوت الأسبوع الأحدث ظاهراً للطلاب).`); drawVoiceT(host);
-      } catch (e) { b.disabled = false; toast('تعذر: ' + (e.code || e.message)); }
-    }));
+        return true;
+      } catch (e) { b.disabled = false; toast('تعذر: ' + (e.code || e.message)); return false; }
   }
   /** اختيار طلاب (مجمّعين حسب الصف، مع بحث) */
   /** 🚗 وضع السيارة: من يراه، والقارئ الافتراضي */

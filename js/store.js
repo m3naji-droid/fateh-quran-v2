@@ -319,6 +319,14 @@ const local = {
   async getCarVoice() { return LS.get('carVoice', null); },
   async setCarVoice(v) { LS.set('carVoice', v ? { ...v, at: now() } : null); },
   async setCarCfg(c) { LS.set('carCfg', { ...c, at: now() }); },
+  // 🕌 المحراب: من يراه، وترشيحات الطلاب لصوت الأسبوع
+  async getMihrabCfg() { return LS.get('mihrabCfg', null); },
+  async setMihrabCfg(c) { LS.set('mihrabCfg', { ...c, at: now() }); },
+  async addVoiceNom(meta, blob) { const m = LS.get('voiceNoms', {}), id = uid(); m[id] = { ...meta, uid: 'u' + meta.pn, at: now(), b64: await blobToB64(blob), mime: blob.type }; LS.set('voiceNoms', m); return id; },
+  async listVoiceNoms() { return Object.entries(LS.get('voiceNoms', {})).map(([id, v]) => { const { b64, ...r } = v; return { id, ...r }; }); },
+  async listMyVoiceNoms(pn) { return (await this.listVoiceNoms()).filter((x) => x.pn === pn); },
+  async getVoiceNomAudio(id) { const v = LS.get('voiceNoms', {})[id]; return v ? { b64: v.b64, mime: v.mime } : null; },
+  async delVoiceNom(id) { const m = LS.get('voiceNoms', {}); delete m[id]; LS.set('voiceNoms', m); },
   async setQasrCfg(c) { LS.set('qasrCfg', c); },
   async listPlots() { return Object.entries(LS.get('plots', {})).map(([id, v]) => ({ id, ...v })); },
   myUid() { const s = LS.get('session', null); return s?.student ? 'u' + s.student.id : ''; },
@@ -861,6 +869,22 @@ async function makeCloud() {
     async getCarVoice() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'carVoice')); const v = d.exists() ? d.data() : null; return v?.url ? v : null; },
     async setCarVoice(v) { await setDoc(doc(db, 'leaderboard', 'carVoice'), v ? { ...v, at: now() } : { url: '', at: now() }); },
     async setCarCfg(c) { await setDoc(doc(db, 'leaderboard', 'carCfg'), { ...c, at: now() }); },
+    // 🕌 المحراب
+    async getMihrabCfg() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'mihrabCfg')); return d.exists() ? d.data() : null; },
+    async setMihrabCfg(c) { await setDoc(doc(db, 'leaderboard', 'mihrabCfg'), { ...c, at: now() }); },
+    // ترشيح لصوت الأسبوع: المستند أولاً ثم أجزاء الصوت (القواعد تتحقق من صاحب المستند)
+    async addVoiceNom(meta, blob) {
+      const b64 = await blobToB64(blob), P = 900000, n = Math.ceil(b64.length / P);
+      if (n > 4) throw new Error('التسجيل طويل جداً');
+      const r = doc(collection(db, 'voiceNoms'));
+      await setDoc(r, { ...meta, uid: auth.currentUser.uid, at: now(), mime: blob.type, parts: n });
+      for (let k = 0; k < n; k++) await setDoc(doc(db, 'voiceNoms', r.id, 'audio', 'p' + k), { b64: b64.slice(k * P, (k + 1) * P) });
+      return r.id;
+    },
+    async listVoiceNoms() { await ensureAnon(); return list('voiceNoms'); },
+    async listMyVoiceNoms() { await ensureAnon(); return (await getDocs(query(collection(db, 'voiceNoms'), where('uid', '==', auth.currentUser.uid)))).docs.map((d) => ({ id: d.id, ...d.data() })); },
+    async getVoiceNomAudio(id) { await ensureAnon(); const d = await getDoc(doc(db, 'voiceNoms', id)); if (!d.exists()) return null; const m = d.data(); let b64 = ''; for (let k = 0; k < (m.parts || 1); k++) { const p = await getDoc(doc(db, 'voiceNoms', id, 'audio', 'p' + k)); b64 += p.exists() ? p.data().b64 : ''; } return { b64, mime: m.mime }; },
+    async delVoiceNom(id) { const d = await getDoc(doc(db, 'voiceNoms', id)); const n = d.exists() ? d.data().parts || 1 : 1; for (let k = 0; k < n; k++) await deleteDoc(doc(db, 'voiceNoms', id, 'audio', 'p' + k)).catch(() => {}); await deleteDoc(doc(db, 'voiceNoms', id)); },
     async setQasrCfg(c) { await setDoc(doc(db, 'leaderboard', 'qasrCfg'), c); },
     async listPlots() { await ensureAnon(); return list('plots'); },
     myUid() { return auth.currentUser?.uid || ''; },
