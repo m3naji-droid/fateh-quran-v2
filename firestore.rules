@@ -116,6 +116,15 @@ service cloud.firestore {
         allow write: if isTeacher();
       }
     }
+    // 📁 ملفات المقرأة: يرفعها المعلم، ويقرؤها كل من دخل
+    match /files/{id} {
+      allow read: if signedIn();
+      allow write: if isTeacher();
+      match /parts/{k} {
+        allow read: if signedIn();
+        allow write: if isTeacher();
+      }
+    }
     // 🎯 الأهداف الشخصية: ينشئها الطالب ويحدّث تقدمها، ويصرف المعلم مكافأتها (paid) أو يلغيها
     match /goals/{id} {
       allow read: if isTeacher() || (signedIn() && resource.data.uid == request.auth.uid);

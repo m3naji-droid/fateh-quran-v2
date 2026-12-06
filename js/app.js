@@ -55,7 +55,7 @@ function voiceWk(v) {
 /* ---- إعلانات غنية: ألبوم صور، ورسالة صوتية، وزر ينقل الطالب ---- */
 /* أقسام المعلم: [المفتاح، الاسم، الرمز، رئيسي في شريط الجوال] */
 const TNAV = [['home', 'لوحة اليوم', '🏠', 1], ['subs', 'الواجبات والتسليم', '📥', 1], ['watch', 'المتابعة', '👀', 1], ['honor', 'لوحة الشرف', '🏆', 1],
-  ['comp', 'التحديات والمسابقات', '⚔️'], ['shop', 'المتجر والمكافآت', '🛍️'], ['qasr', 'أرض المقرأة', '🏰'], ['waqf', 'وقف المقرأة', '🕌'], ['car', 'وضع السيارة', '🚗'], ['mihrab', 'المحراب', '🎧'], ['goals', 'الأهداف والرفيق', '🎯'],
+  ['comp', 'التحديات والمسابقات', '⚔️'], ['shop', 'المتجر والمكافآت', '🛍️'], ['qasr', 'أرض المقرأة', '🏰'], ['waqf', 'وقف المقرأة', '🕌'], ['car', 'وضع السيارة', '🚗'], ['mihrab', 'المحراب', '🎧'], ['goals', 'الأهداف والرفيق', '🎯'], ['files', 'الملفات', '📁'],
   ['ann', 'الإعلانات', '📢'], ['fb', 'رأيك يهمنا', '💬'], ['reports', 'التقارير', '📊'], ['settings', 'الإعدادات', '⚙️']];
 /* أقسام «الواجبات والتسليم» الداخلية: [المفتاح، الاسم، الرمز] */
 const TSUB = [['subs', 'التسليمات', '📥'], ['tasks', 'الواجبات', '📝'], ['people', 'الصفوف والطلاب', '👥'], ['errors', 'الأخطاء والدرجات', '🎯'], ['iqra', 'اقرأ وارتقِ', '📖'], ['play', 'العب وتعلّم', '🎮']];
@@ -174,6 +174,26 @@ function whenModalFree(fn) {
   ob.observe(m, { attributes: true, attributeFilter: ['hidden'] });
 }
 function closeModal() { $('#modal').hidden = true; $('#modalBody').innerHTML = ''; }
+/* ---- 📁 ملفات المقرأة ---- */
+const FILE_MAX = 10 * 1024 * 1024;
+const fileIcon = (f) => { const t = (f.mime || '') + ' ' + (f.fname || ''); return /pdf/i.test(t) ? '📕' : /image/i.test(t) ? '🖼️' : /audio/i.test(t) ? '🎧' : /video/i.test(t) ? '🎬' : /word|\.docx?\b/i.test(t) ? '📘' : /sheet|excel|\.xlsx?\b|csv/i.test(t) ? '📗' : /presentation|powerpoint|\.pptx?\b/i.test(t) ? '📙' : /zip|rar/i.test(t) ? '🗜️' : '📄'; };
+const fmtSize = (b) => (b >= 1048576 ? `${ar((b / 1048576).toFixed(1)).replace('.', '٫')} م.ب` : `${ar(Math.max(1, Math.round(b / 1024)))} ك.ب`);
+const fileExt = (f) => (String(f.fname || '').match(/\.[A-Za-z0-9]{1,6}$/) || [''])[0];
+/** يجمع الملف ثم يحمّله باسمه الذي اختاره المعلم (أو يفتحه للعرض) */
+async function getFile(f, btn, open = false) {
+  const label = btn?.textContent;
+  try {
+    if (btn) { btn.disabled = true; btn.textContent = '…'; }
+    const d = await store.getFileData(f.id, (k, n) => { if (btn && n > 1) btn.textContent = `${ar(Math.round((k / n) * 100))}٪`; });
+    if (!d) throw new Error('الملف غير متاح');
+    const blob = await (await fetch(`data:${d.mime || 'application/octet-stream'};base64,${d.b64}`)).blob(), url = URL.createObjectURL(blob);
+    if (open) { const w = window.open(url, '_blank'); if (!w) location.href = url; }
+    else { const a = document.createElement('a'); a.href = url; a.download = (f.name || 'ملف').replace(/[\\/:*?"<>|]+/g, ' ').trim() + fileExt(f); document.body.appendChild(a); a.click(); a.remove(); }
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (e) { toast('تعذّر التحميل: ' + (e.code || e.message)); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = label; } }
+}
+const canView = (f) => /pdf|image|audio|video|text/i.test(f.mime || '');
 /** 🎚️ ضبط تحسين الصوت مع المعاينة (قبل/بعد). يعيد الإعدادات، أو null إن أُغلقت النافذة */
 function openFxEditor(getSrc, fx, { title = '🎚️ تحسين الصوت', sub = '', ok = '💾 احفظ' } = {}) {
   return new Promise((res) => {
@@ -2337,6 +2357,7 @@ function viewStudent(app) {
         if (n?.type === 'grade') { openSub(n.subId); return; }
         if (n?.type === 'fbReply') { openFeedback(n.fid); return; }
         if (n?.type === 'khatma') { loadKhatmas().then(() => openKhatma(n.khId)); return; }
+        if (n?.type === 'file') { openFiles(n.fileId); return; }
         if (n?.type === 'cheer') { openModal(`<div class="stack"><h2>💚 رسالة من معلمك</h2><p style="margin:0;line-height:2;white-space:pre-wrap">${esc(n.body || '')}</p><div class="row"><button class="btn primary" type="button" data-close>جزاك الله خيراً</button></div></div>`); return; }
         if (n?.type === 'challenge') { loadChallenges().then(() => openChallenge(n.chId)); return; }
         if (n?.type === 'ann') { openAnn(n.annId); return; }
@@ -3061,10 +3082,37 @@ function viewStudent(app) {
       <div class="small">إن بلغتماه: 🪙 ${ar(C.coins)} عملة لكل منكما، وشارة «رفيقان» 🤝</div>
       <button class="btn gold" type="button" data-close>يلا نبدأ! 💪</button></div>`));
   }
+  /* --- 📁 الملفات (الطالب) --- */
+  let FILES = null;
+  const myFiles = () => (FILES || []).filter((f) => !f.cls?.length || f.cls.includes(me.classId)).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+  const loadFiles = () => store.listFiles().then((L) => { FILES = L || []; paintGB(); }).catch(() => { FILES = []; });
+  const filesHtml = (L, seen) => `<ul class="fl-list">${L.map((f) => `<li><span class="fl-ic">${fileIcon(f)}</span><div class="fl-tx"><b>${esc(f.name)}${(f.at || '') > seen ? ' <span class="pill ok">جديد</span>' : ''}</b>${f.desc ? `<small>${esc(f.desc)}</small>` : ''}<small class="muted">${fmtSize(f.size || 0)} · ${esc(timeAgo(f.at))}</small></div>
+    <div class="fl-bt">${canView(f) ? `<button class="btn sm" type="button" data-fv="${esc(f.id)}">👁️ عرض</button>` : ''}<button class="btn sm primary" type="button" data-fd="${esc(f.id)}">⬇️ تحميل</button></div></li>`).join('')}</ul>`;
+  const wireFiles = (h) => {
+    $$('[data-fv]', h).forEach((b) => (b.onclick = () => getFile(myFiles().find((f) => f.id === b.dataset.fv), b, true)));
+    $$('[data-fd]', h).forEach((b) => (b.onclick = () => getFile(myFiles().find((f) => f.id === b.dataset.fd), b)));
+  };
+  async function openFiles(focus = null) {
+    if (!FILES) await loadFiles();
+    const L = myFiles(), seen = pref.get('filesSeen_' + me.id, '');
+    pref.set('filesSeen_' + me.id, new Date().toISOString());
+    openModal(`<div class="stack"><h2 style="margin:0">📁 ملفات المقرأة</h2>${L.length ? filesHtml(L, seen) : '<div class="empty">لا توجد ملفات بعد.</div>'}<button class="btn" type="button" data-close>إغلاق</button></div>`, (m) => {
+      wireFiles(m);
+      if (focus) { const b = m.querySelector(`[data-fd="${CSS.escape(focus)}"]`); b?.closest('li')?.classList.add('fl-hi'); b?.scrollIntoView({ block: 'center' }); }
+    });
+    paintGB();
+  }
   function paintGB() {
-    const h = $('#gbHost', app); if (!h || !GM) return;
+    const h = $('#gbHost', app); if (!h) return;
     if (tab !== 'tasks') { h.innerHTML = ''; return; }
+    if (FILES === null) { FILES = []; loadFiles(); }
     let html = '';
+    const FL = myFiles();
+    if (FL.length) {
+      const seen = pref.get('filesSeen_' + me.id, ''), nw = FL.filter((f) => (f.at || '') > seen).length;
+      html += `<div class="card fl-card"><div class="row" style="justify-content:space-between"><b>📁 ملفات المقرأة${nw ? ` <span class="pill ok">${ar(nw)} جديد</span>` : ''}</b>${FL.length > 3 ? `<button class="btn sm" type="button" id="flAllS">عرض الكل (${ar(FL.length)})</button>` : ''}</div>${filesHtml(FL.slice(0, 3), seen)}</div>`;
+    }
+    if (!GM) { h.innerHTML = html; wireFiles(h); const fa = $('#flAllS', h); if (fa) fa.onclick = () => openFiles(); return; }
     if (FEAT.goals) {
       const act = GL.filter((g) => g.status === 'active'), recent = GL.filter((g) => g.status === 'done' && Date.now() - Date.parse(g.doneAt || 0) < 3 * 864e5);
       html += `<div class="card gl-card"><div class="row" style="justify-content:space-between"><b>🎯 أهدافي</b>${act.length < GCFG.maxActive ? '<button class="btn sm" type="button" id="glNew">＋ هدف جديد</button>' : ''}</div>
@@ -3093,6 +3141,7 @@ function viewStudent(app) {
         <div class="bud-acts"><button type="button" data-bm="nudge" ${nudged ? 'disabled' : ''}>🔔<span>${nudged ? 'ذكّرته اليوم' : 'ذكّره'}</span></button><button type="button" data-bm="cheer">👏<span>شجّعه</span></button><button type="button" data-bm="more">💬<span>رسالة</span></button><button type="button" id="budCh">⚔️<span>تحدَّه</span></button></div></div>`;
     }
     h.innerHTML = html;
+    wireFiles(h); const fa = $('#flAllS', h); if (fa) fa.onclick = () => openFiles();
     const n = $('#glNew', h); if (n) n.onclick = newGoal;
     $$('[data-glgo]', h).forEach((b) => (b.onclick = () => { const g = GL.find((x) => x.id === b.dataset.glgo), S = GM.goalState(g); pendingPractice = { ...S.todo, mode: 'hifz' }; tab = 'practice'; draw(); scrollTo(0, 0); }));
     $$('[data-glx]', h).forEach((b) => (b.onclick = async () => {
@@ -3694,6 +3743,7 @@ function viewTeacher(app) {
       waqf: ['الوقف الحقيقي بعملات الطلاب'],
       car: ['مراجعة صوتية، وصوت «أعِد»'],
       mihrab: ['يسمع الطالب صوته بصدى المسجد'],
+      files: ['ارفع ملفاً يحمّله الطلاب'],
       goals: ['أهداف الطلاب ورفيق الحفظ', (D.goals || []).filter((g) => g.status === 'done' && g.flag).length, 'r'],
       iqra: [badgeVal.iqra ? `${badgeVal.iqra} بانتظار مراجعتك` : 'خطة الضعاف في القراءة', badgeVal.iqra ? 1 : 0, 'r'],
       play: ['دروس المنهج على شكل ألعاب', 0, ''],
@@ -3790,7 +3840,7 @@ function viewTeacher(app) {
       }
     }
     if (tab !== 'home') { const h = $('#tHero', app); if (h) h.innerHTML = ''; }
-    ({ home: drawHome, subs: drawSubs, watch: drawWatch, tasks: drawTasks, people: drawPeople, ann: drawAnn, errors: drawErrors, honor: drawHonorT, comp: drawCompT, shop: drawShopTab, qasr: drawQasrTab, waqf: drawWaqfTab, car: drawCarTab, mihrab: drawMihrabTab, goals: drawGoalsTab, iqra: drawIqraT, play: drawPlayT, fb: drawFb, reports: drawReports, settings: drawSettings })[tab](body);
+    ({ home: drawHome, subs: drawSubs, watch: drawWatch, tasks: drawTasks, people: drawPeople, ann: drawAnn, errors: drawErrors, honor: drawHonorT, comp: drawCompT, shop: drawShopTab, qasr: drawQasrTab, waqf: drawWaqfTab, car: drawCarTab, mihrab: drawMihrabTab, goals: drawGoalsTab, files: drawFilesTab, iqra: drawIqraT, play: drawPlayT, fb: drawFb, reports: drawReports, settings: drawSettings })[tab](body);
     sectionize(body);
   }
 
@@ -5681,6 +5731,55 @@ function viewTeacher(app) {
   function drawWaqfTab(body) {
     body.innerHTML = '<div class="stack" id="qasrHost"></div>';
     import('./qasr.js').then((m) => { const qh = $('#qasrHost', body); if (qh) m.mountQasrTeacher(qh, qasrTctx('waqf')); }).catch((e) => { body.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`; });
+  }
+  /* --- 📁 الملفات (المعلم) --- */
+  async function drawFilesTab(body) {
+    body.innerHTML = '<div class="card stack" style="gap:10px;margin-bottom:16px" id="flUp"></div><div class="card stack" style="gap:8px" id="flList"><div class="loading">…</div></div>';
+    const up = $('#flUp', body), lst = $('#flList', body);
+    let pick = null;
+    up.innerHTML = `<h3 style="margin:0">📁 ارفع ملفاً للطلاب</h3>
+      <p class="small muted" style="margin:0">ملف PDF أو صورة أو صوت أو مستند (حتى ١٠ ميغابايت). سمّه بالاسم الذي تريد، فيظهر للطلاب ويحمّلونه بهذا الاسم.</p>
+      <label class="fl-drop" id="flDrop"><input type="file" id="flIn" hidden><span id="flPick">📎 اختر ملفاً</span></label>
+      <label class="field">اسم الملف<input type="text" id="flName" maxlength="80" placeholder="مثال: جدول التسميع لشهر جمادى"></label>
+      <label class="field">وصف (اختياري)<input type="text" id="flDesc" maxlength="160" placeholder="سطر قصير يظهر تحت الاسم"></label>
+      <b class="small">لمن؟</b>
+      <div class="row" style="gap:10px;flex-wrap:wrap"><label class="row small" style="gap:5px"><input type="checkbox" id="flAll" checked> 👥 كل الطلاب</label>${D.classes.map((k) => `<label class="row small" style="gap:5px"><input type="checkbox" data-flc="${esc(k.id)}" disabled> ${k.guest ? '🧳 ' : ''}${esc(k.name)}</label>`).join('')}</div>
+      <label class="row small" style="gap:6px"><input type="checkbox" id="flNt" checked> 🔔 أرسل تنبيهاً للطلاب</label>
+      <button class="btn primary" type="button" id="flGo" disabled>⬆️ ارفع</button>`;
+    $('#flAll', up).onchange = (e) => $$('[data-flc]', up).forEach((i) => { i.disabled = e.target.checked; if (e.target.checked) i.checked = false; });
+    $('#flIn', up).onchange = (e) => {
+      pick = e.target.files?.[0] || null; const go = $('#flGo', up);
+      if (!pick) { go.disabled = true; return; }
+      if (pick.size > FILE_MAX) { toast('الملف أكبر من ١٠ ميغابايت. صغّره أو قسّمه.'); pick = null; go.disabled = true; return; }
+      $('#flPick', up).textContent = `${fileIcon({ mime: pick.type, fname: pick.name })} ${pick.name} · ${fmtSize(pick.size)}`;
+      const nm = $('#flName', up); if (!nm.value.trim()) nm.value = pick.name.replace(/\.[^.]+$/, '');
+      go.disabled = false;
+    };
+    $('#flGo', up).onclick = async (e) => {
+      const b = e.currentTarget, name = $('#flName', up).value.trim();
+      if (!pick) return; if (!name) return toast('اكتب اسم الملف.');
+      const all = $('#flAll', up).checked, cls = all ? [] : $$('[data-flc]:checked', up).map((i) => i.dataset.flc);
+      if (!all && !cls.length) return toast('اختر صفاً واحداً على الأقل.');
+      b.disabled = true;
+      try {
+        const meta = { name, desc: $('#flDesc', up).value.trim(), fname: pick.name, mime: pick.type || 'application/octet-stream', size: pick.size, cls };
+        const id = await store.addFile(meta, pick, (k, n) => (b.textContent = `⬆️ جارٍ الرفع ${ar(Math.round((k / n) * 100))}٪`));
+        if ($('#flNt', up).checked) for (const c of all ? ['all'] : cls) { const nid = await store.addNotif({ type: 'file', fileId: id, title: `📁 ملف جديد: ${name}`, body: meta.desc || 'اضغط لتحميله.', link: './#/student', classId: c }).catch(() => null); if (nid) await sendPush(nid).catch(() => {}); }
+        toast('رُفع الملف ✓'); drawFilesTab(body);
+      } catch (x) { b.disabled = false; b.textContent = '⬆️ ارفع'; toast('تعذّر الرفع: ' + (x.code || x.message)); }
+    };
+    const L = ((await store.listFiles().catch(() => [])) || []).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+    if (!lst.isConnected) return;
+    const cn = (f) => (f.cls?.length ? f.cls.map((c) => D.classes.find((k) => k.id === c)?.name || c).join('، ') : 'كل الطلاب');
+    lst.innerHTML = `<h3 style="margin:0">📂 الملفات المرفوعة (${ar(L.length)})</h3>${L.length ? `<ul class="fl-list">${L.map((f, i) => `<li><span class="fl-ic">${fileIcon(f)}</span><div class="fl-tx"><b>${esc(f.name)}</b>${f.desc ? `<small>${esc(f.desc)}</small>` : ''}<small class="muted">${fmtSize(f.size || 0)} · ${esc(cn(f))} · ${esc(timeAgo(f.at))}</small></div>
+      <div class="fl-bt">${canView(f) ? `<button class="btn sm" type="button" data-fv="${i}">👁️</button>` : ''}<button class="btn sm" type="button" data-fd="${i}">⬇️</button><button class="btn sm" type="button" data-fe="${i}">✏️</button><button class="btn sm ghost" type="button" data-fx="${i}">🗑</button></div></li>`).join('')}</ul>` : '<div class="empty">لم ترفع ملفاً بعد.</div>'}`;
+    $$('[data-fv]', lst).forEach((b) => (b.onclick = () => getFile(L[+b.dataset.fv], b, true)));
+    $$('[data-fd]', lst).forEach((b) => (b.onclick = () => getFile(L[+b.dataset.fd], b)));
+    $$('[data-fx]', lst).forEach((b) => (b.onclick = async () => { const f = L[+b.dataset.fx]; if (!(await confirmBox(`حذف «${f.name}»؟ لن يستطيع الطلاب تحميله بعدها.`, 'احذف'))) return; try { await store.delFile(f.id); toast('حُذف.'); drawFilesTab(body); } catch (e) { toast('تعذّر: ' + (e.code || e.message)); } }));
+    $$('[data-fe]', lst).forEach((b) => (b.onclick = () => { const f = L[+b.dataset.fe];
+      openModal(`<div class="stack"><h3 style="margin:0">✏️ تعديل الاسم</h3><label class="field">الاسم<input type="text" id="feN" maxlength="80" value="${esc(f.name)}"></label><label class="field">الوصف<input type="text" id="feD" maxlength="160" value="${esc(f.desc || '')}"></label><div class="row"><button class="btn primary" type="button" id="feOk">💾 احفظ</button><button class="btn" type="button" data-close>إلغاء</button></div></div>`, (m) => {
+        $('#feOk', m).onclick = async () => { const name = $('#feN', m).value.trim(); if (!name) return toast('اكتب الاسم.'); try { await store.updateFile(f.id, { name, desc: $('#feD', m).value.trim() }); closeModal(); toast('حُفظ ✓'); drawFilesTab(body); } catch (e) { toast('تعذّر: ' + (e.code || e.message)); } };
+      }); }));
   }
   /* --- 🎯 الأهداف الشخصية و🤝 رفيق الحفظ (المعلم) --- */
   let GMT = null, GCT = null, BCT = null;

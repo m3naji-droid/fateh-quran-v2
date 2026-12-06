@@ -319,6 +319,12 @@ const local = {
   async getCarVoice() { return LS.get('carVoice', null); },
   async setCarVoice(v) { LS.set('carVoice', v ? { ...v, at: now() } : null); },
   async setCarCfg(c) { LS.set('carCfg', { ...c, at: now() }); },
+  // 📁 ملفات المقرأة: يرفعها المعلم ويحمّلها الطلاب
+  async addFile(meta, blob, onProg) { const m = LS.get('files', {}), id = uid(); m[id] = { ...meta, at: now(), parts: 1, b64: await blobToB64(blob) }; LS.set('files', m); onProg?.(1, 1); return id; },
+  async listFiles() { return Object.entries(LS.get('files', {})).map(([id, v]) => { const { b64, ...r } = v; return { id, ...r }; }); },
+  async getFileData(id, onProg) { const v = LS.get('files', {})[id]; onProg?.(1, 1); return v ? { b64: v.b64, mime: v.mime } : null; },
+  async updateFile(id, patch) { const m = LS.get('files', {}); if (m[id]) { m[id] = { ...m[id], ...patch }; LS.set('files', m); } },
+  async delFile(id) { const m = LS.get('files', {}); delete m[id]; LS.set('files', m); },
   // 🎯 الأهداف الشخصية و🤝 رفيق الحفظ
   async getGoalsCfg() { return LS.get('goalsCfg', null); },
   async setGoalsCfg(c) { LS.set('goalsCfg', { ...c, at: now() }); },
@@ -883,6 +889,19 @@ async function makeCloud() {
     async getCarVoice() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'carVoice')); const v = d.exists() ? d.data() : null; return v?.url ? v : null; },
     async setCarVoice(v) { await setDoc(doc(db, 'leaderboard', 'carVoice'), v ? { ...v, at: now() } : { url: '', at: now() }); },
     async setCarCfg(c) { await setDoc(doc(db, 'leaderboard', 'carCfg'), { ...c, at: now() }); },
+    // 📁 ملفات المقرأة: أجزاء (٩٠٠ ك.ب) في files/{id}/parts، والوصف في المستند
+    async addFile(meta, blob, onProg) {
+      const b64 = await blobToB64(blob), P = 900000, n = Math.ceil(b64.length / P) || 1;
+      if (n > 16) throw new Error('الملف أكبر من ١٠ ميغابايت');
+      const r = doc(collection(db, 'files'));
+      for (let k = 0; k < n; k++) { await setDoc(doc(db, 'files', r.id, 'parts', 'p' + k), { b64: b64.slice(k * P, (k + 1) * P) }); onProg?.(k + 1, n); }
+      await setDoc(r, { ...meta, parts: n, at: now() });
+      return r.id;
+    },
+    async listFiles() { await ensureAnon(); return list('files'); },
+    async getFileData(id, onProg) { await ensureAnon(); const d = await getDoc(doc(db, 'files', id)); if (!d.exists()) return null; const m = d.data(); let b64 = ''; for (let k = 0; k < (m.parts || 1); k++) { const p = await getDoc(doc(db, 'files', id, 'parts', 'p' + k)); b64 += p.exists() ? p.data().b64 : ''; onProg?.(k + 1, m.parts || 1); } return { b64, mime: m.mime }; },
+    async updateFile(id, patch) { await updateDoc(doc(db, 'files', id), patch); },
+    async delFile(id) { const d = await getDoc(doc(db, 'files', id)); const n = d.exists() ? d.data().parts || 1 : 1; for (let k = 0; k < n; k++) await deleteDoc(doc(db, 'files', id, 'parts', 'p' + k)).catch(() => {}); await deleteDoc(doc(db, 'files', id)); },
     // 🎯 الأهداف الشخصية و🤝 رفيق الحفظ
     async getGoalsCfg() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'goalsCfg')); return d.exists() ? d.data() : null; },
     async setGoalsCfg(c) { await setDoc(doc(db, 'leaderboard', 'goalsCfg'), { ...c, at: now() }); },

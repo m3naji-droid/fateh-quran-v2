@@ -68,36 +68,38 @@ async function loadGate(ac) {
  * تعيد { input, out, dry, set(fx), dispose }. dry: الصوت المحسَّن بلا صدى (للتسجيل والترشيح).
  */
 export async function chain(ac, fx, { live = false } = {}) {
-  const ok = await loadGate(ac);
+  // المباشر (المحراب): بلا بوابة ضجيج (كانت تقطّع الصوت وتسبب تشويشاً)، وضاغط هادئ، ومحدِّد في النهاية يمنع التشبّع
+  const ok = !live && (await loadGate(ac));
   const input = ac.createGain(), gate = ok ? new AudioWorkletNode(ac, 'fp-gate', { outputChannelCount: [1] }) : ac.createGain();
-  const hp = ac.createBiquadFilter(); hp.type = 'highpass';
+  const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.Q.value = 0.7;
   const lp = ac.createBiquadFilter(); lp.type = 'lowpass';
   const warm = ac.createBiquadFilter(); warm.type = 'lowshelf'; warm.frequency.value = 220;
   const clear = ac.createBiquadFilter(); clear.type = 'peaking'; clear.frequency.value = 3200; clear.Q.value = 0.8;
   const air = ac.createBiquadFilter(); air.type = 'highshelf'; air.frequency.value = 8000;
   const comp = ac.createDynamicsCompressor(), make = ac.createGain();
-  const dry = ac.createGain(), conv = ac.createConvolver(), wet = ac.createGain(), out = ac.createGain();
+  const dry = ac.createGain(), conv = ac.createConvolver(), wet = ac.createGain(), bus = ac.createGain(), lim = ac.createDynamicsCompressor(), out = ac.createGain();
+  lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
+  out.gain.value = live ? 0.9 : 1;
   input.connect(gate).connect(hp).connect(lp).connect(warm).connect(clear).connect(air).connect(comp).connect(make);
-  make.connect(dry).connect(out); make.connect(conv).connect(wet).connect(out);
+  make.connect(dry).connect(bus); make.connect(conv).connect(wet).connect(bus); bus.connect(lim).connect(out);
   let cur = null;
   function set(f) {
     f = normFx(f); const t = ac.currentTime;
     if (ok) { gate.parameters.get('th').setValueAtTime(0.004 + f.nr * 0.03, t); gate.parameters.get('floor').setValueAtTime(1 - f.nr * 0.75, t); }
-    hp.frequency.setValueAtTime(40 + f.nr * 110, t);
-    lp.frequency.setValueAtTime(f.nr ? 15000 - f.nr * 6000 : 20000, t);
+    hp.frequency.setValueAtTime(live ? 80 : 40 + f.nr * 110, t);
+    lp.frequency.setValueAtTime(!live && f.nr ? 15000 - f.nr * 6000 : 20000, t);
     warm.gain.setValueAtTime(Math.max(0, -f.tone) * 6, t);
     clear.gain.setValueAtTime(Math.max(0, f.tone) * 5, t);
     air.gain.setValueAtTime(Math.max(0, f.tone) * 2.5 - Math.max(0, -f.tone) * 2, t);
-    comp.threshold.setValueAtTime(-10 - f.norm * 22, t); comp.ratio.setValueAtTime(1 + f.norm * 5, t);
-    comp.knee.setValueAtTime(18, t); comp.attack.setValueAtTime(0.006, t); comp.release.setValueAtTime(0.22, t);
-    make.gain.setValueAtTime(1 + f.norm * (live ? 0.8 : 1.4), t);
+    if (live) { comp.threshold.setValueAtTime(-22, t); comp.ratio.setValueAtTime(2.5, t); comp.knee.setValueAtTime(12, t); comp.attack.setValueAtTime(0.01, t); comp.release.setValueAtTime(0.25, t); make.gain.setValueAtTime(1.15, t); }
+    else { comp.threshold.setValueAtTime(-10 - f.norm * 22, t); comp.ratio.setValueAtTime(1 + f.norm * 5, t); comp.knee.setValueAtTime(18, t); comp.attack.setValueAtTime(0.006, t); comp.release.setValueAtTime(0.22, t); make.gain.setValueAtTime(1 + f.norm * 1.4, t); }
     if (!cur || cur.rv !== f.rv) { const ir = impulse(ac, f.rv); if (ir) conv.buffer = ir; }
     const w = f.rv === 'none' ? 0 : f.wet;
-    dry.gain.setTargetAtTime(1 - w * 0.45, t, 0.03); wet.gain.setTargetAtTime(w * 1.25, t, 0.03);
+    dry.gain.setTargetAtTime(1 - w * 0.3, t, 0.03); wet.gain.setTargetAtTime(w * (live ? 0.85 : 1), t, 0.03);
     cur = f;
   }
   set(fx);
-  return { input, out, dry: make, set, dispose: () => { try { input.disconnect(); out.disconnect(); make.disconnect(); } catch {} } };
+  return { input, out, dry: make, set, dispose: () => { try { input.disconnect(); out.disconnect(); make.disconnect(); bus.disconnect(); } catch {} } };
 }
 
 /** يقص السكوت من الطرفين ويوحّد أعلى مستوى للصوت */

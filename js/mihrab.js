@@ -25,8 +25,8 @@ export function mountMihrab(ctx) {
   const me = ctx.me;
   const ov = document.createElement('div'); ov.className = 'car-ov mh'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'المحراب');
   document.body.appendChild(ov); document.documentElement.classList.add('car-on');
-  const P = { rv: 'mosque', wet: 0.4, vol: 0.85, hp: false, ...loadP() };
-  let ac = null, stream = null, ch = null, vol = null, an = null, raf = 0, t0 = 0, voiced = 0, lastT = 0, rec = null, recT0 = 0, recTimer = 0, takes = [], dead = false, lock = null, playing = null, credited = 0;
+  const P = { rv: 'mosque', wet: 0.4, vol: 0.85, hp: false, ns: true, ...loadP() };
+  let diag = {}, ac = null, stream = null, ch = null, vol = null, an = null, raf = 0, t0 = 0, voiced = 0, lastT = 0, rec = null, recT0 = 0, recTimer = 0, takes = [], dead = false, lock = null, playing = null, credited = 0;
   const fx = () => ({ ...SFX.PRESETS[P.rv === 'room' ? 'natural' : P.rv === 'hall' ? 'hall' : P.rv === 'dome' ? 'dome' : 'mosque'].fx, rv: P.rv, wet: P.wet, nr: 0.35 });
   const $ = (q) => ov.querySelector(q);
 
@@ -36,10 +36,12 @@ export function mountMihrab(ctx) {
       <p class="car-note">اتلُ بصوتك واسمعه مباشرة في السماعة وكأنك في مسجد. سجّل تلاوتك واسمعها، ورشّح أجملها لصوت الأسبوع. وتُحتسب دقائق تلاوتك همّة.</p>
       <div class="mh-hp"><div class="mh-hp-ic">🎧</div><div><b>ضع السماعة أولاً</b><small>بدون سماعة يعود الصوت من مكبر الجوال إلى الميكروفون فيحدث صفير. والسماعة السلكية أفضل: سماعات البلوتوث تؤخر صوتك قليلاً.</small></div></div>
       <label class="mh-ok"><input type="checkbox" id="mhHp" ${P.hp ? 'checked' : ''}> وضعتُ السماعة</label>
+      <label class="mh-ok"><input type="checkbox" id="mhNs" ${P.ns ? 'checked' : ''}> 🧹 تقليل الضجيج وتوحيد الصوت <small style="opacity:.7">(أوقفه في مكان هادئ لصوت أنقى)</small></label>
       <button type="button" class="car-go" id="mhGo" ${P.hp ? '' : 'disabled'}>▶ ادخل المحراب</button>
       <div id="mhTakes"></div></div>`;
     $('#mhX').onclick = destroy;
     $('#mhHp').onchange = (e) => { P.hp = e.target.checked; saveP(P); $('#mhGo').disabled = !P.hp; };
+    $('#mhNs').onchange = (e) => { P.ns = e.target.checked; saveP(P); };
     $('#mhGo').onclick = start;
     paintTakes();
   }
@@ -48,7 +50,8 @@ export function mountMihrab(ctx) {
     const b = $('#mhGo'); b.disabled = true; b.textContent = '…';
     ac = SFX.unlock();
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1, latency: 0 } });
+      // إلغاء الصدى يبقى مطفأً دائماً (وإلا مسح المتصفح صوتك المسموع)، وتقليل الضجيج وتوحيد الصوت اختياريان
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: !!P.ns, autoGainControl: !!P.ns, channelCount: 1, latency: 0 } });
     } catch (e) { b.disabled = false; b.textContent = '▶ ادخل المحراب'; ctx.toast?.('🎙️ اسمح للموقع باستخدام الميكروفون: ' + (e.message || '')); return; }
     try { if (ac.state !== 'running') await ac.resume(); } catch {}
     const src = ac.createMediaStreamSource(stream);
@@ -58,18 +61,24 @@ export function mountMihrab(ctx) {
     src.connect(ch.input); ch.out.connect(vol).connect(ac.destination); ch.dry.connect(an);
     try { lock = await navigator.wakeLock?.request('screen'); } catch {}
     t0 = performance.now(); lastT = t0; voiced = 0; credited = 0;
+    // تشخيص: تأخر الصوت، ونوع السماعة (البلوتوث يحوّل الجوال إلى وضع المكالمات فتنخفض الجودة)
+    const lab = stream.getAudioTracks()[0]?.label || '', lat = Math.round(((ac.baseLatency || 0) + (ac.outputLatency || 0)) * 1000);
+    diag = { bt: /bluetooth|airpods|hands-?free|headset|buds|wh-|jbl|beats/i.test(lab), lat, lab };
     run();
   }
 
   function run() {
     ov.innerHTML = `<div class="car-run mh-run">
       <div class="car-top"><span id="mhT">⏱ ٠:٠٠</span><span id="mhV">🌟 تلاوتك: ٠ دقيقة</span></div>
+      ${diag.bt ? '<div class="mh-warn">🎧 يبدو أنك تستخدم سماعة بلوتوث: يتحول الجوال فيها إلى «وضع المكالمات» فينخفض صفاء الصوت ويتأخر. السماعة السلكية أفضل بكثير.</div>' : ''}
+      ${diag.lat > 120 ? `<div class="mh-warn">⏱️ جهازك يؤخر الصوت نحو ${ar(diag.lat)} ملّي ثانية، فقد تسمع نفسك متأخراً قليلاً.</div>` : ''}
       <div class="mh-orb" id="mhOrb"><i>🕌</i></div>
       <canvas class="mh-wave" id="mhWave" width="600" height="120"></canvas>
       <div class="mh-places">${['room', 'hall', 'mosque', 'dome'].map((k) => `<button type="button" data-pl="${k}" class="${P.rv === k ? 'on' : ''}">${SFX.PLACES[k].ic} ${SFX.PLACES[k].t}</button>`).join('')}</div>
       <label class="mh-sl">🕌 مقدار الصدى<input type="range" id="mhW" min="0" max="100" value="${Math.round(P.wet * 100)}"></label>
       <label class="mh-sl">🔊 صوتك في السماعة<input type="range" id="mhVol" min="0" max="150" value="${Math.round(P.vol * 100)}"></label>
       <div class="car-btns"><button type="button" class="car-b rec" id="mhRec">⏺ سجّل</button><button type="button" class="car-b end" id="mhEnd">⏹ اخرج</button></div>
+      <small class="mh-diag">${diag.lat ? `⏱️ تأخر الصوت: ${ar(diag.lat)} ملّي ثانية · ` : ''}🎙️ ${esc(diag.lab || 'الميكروفون')}</small>
       <div id="mhTakes"></div></div>`;
     ov.querySelectorAll('[data-pl]').forEach((b) => (b.onclick = () => { P.rv = b.dataset.pl; saveP(P); ch.set(fx()); ov.querySelectorAll('[data-pl]').forEach((x) => x.classList.toggle('on', x === b)); }));
     $('#mhW').oninput = (e) => { P.wet = +e.target.value / 100; saveP(P); ch.set(fx()); };
