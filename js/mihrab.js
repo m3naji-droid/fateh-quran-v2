@@ -26,7 +26,8 @@ export function mountMihrab(ctx) {
   const ov = document.createElement('div'); ov.className = 'car-ov mh'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'المحراب');
   document.body.appendChild(ov); document.documentElement.classList.add('car-on');
   const P = { rv: 'mosque', wet: 0.4, vol: 0.85, hp: false, ns: true, ...loadP() };
-  let diag = {}, ac = null, stream = null, ch = null, vol = null, an = null, raf = 0, t0 = 0, voiced = 0, lastT = 0, rec = null, recT0 = 0, recTimer = 0, takes = [], dead = false, lock = null, playing = null, credited = 0;
+  const LOG = [], log = (t) => { LOG.push(`${new Date().toISOString().slice(11, 19)} ${t}`); if (LOG.length > 60) LOG.shift(); };
+  let dst = null, pac = null, diag = {}, ac = null, stream = null, ch = null, vol = null, an = null, raf = 0, t0 = 0, voiced = 0, lastT = 0, rec = null, recT0 = 0, recTimer = 0, takes = [], dead = false, lock = null, playing = null, credited = 0;
   // التسجيل نُقّي من المتصفح، فلا بوابة ضجيج عند تشغيله (كانت تقطّعه)
   const fx = () => ({ ...SFX.PRESETS[P.rv === 'room' ? 'natural' : P.rv === 'hall' ? 'hall' : P.rv === 'dome' ? 'dome' : 'mosque'].fx, rv: P.rv, wet: P.wet, nr: 0 });
   const $ = (q) => ov.querySelector(q);
@@ -39,8 +40,10 @@ export function mountMihrab(ctx) {
       <label class="mh-ok"><input type="checkbox" id="mhHp" ${P.hp ? 'checked' : ''}> وضعتُ السماعة</label>
       <label class="mh-ok"><input type="checkbox" id="mhNs" ${P.ns ? 'checked' : ''}> 🧹 تقليل الضجيج وتوحيد الصوت <small style="opacity:.7">(أوقفه في مكان هادئ لصوت أنقى)</small></label>
       <button type="button" class="car-go" id="mhGo" ${P.hp ? '' : 'disabled'}>▶ ادخل المحراب</button>
-      <div id="mhTakes"></div></div>`;
+      <div id="mhTakes"></div>
+      <button type="button" class="mh-diag-b" id="mhDiag">🩺 تشخيص الصوت</button></div>`;
     $('#mhX').onclick = destroy;
+    $('#mhDiag').onclick = showDiag;
     $('#mhHp').onchange = (e) => { P.hp = e.target.checked; saveP(P); $('#mhGo').disabled = !P.hp; };
     $('#mhNs').onchange = (e) => { P.ns = e.target.checked; saveP(P); };
     $('#mhGo').onclick = start;
@@ -49,17 +52,36 @@ export function mountMihrab(ctx) {
 
   async function start() {
     const b = $('#mhGo'); b.disabled = true; b.textContent = '…';
-    ac = SFX.unlock();
+    playing?.p.dispose(); playing = null; try { pac?.close(); } catch {} pac = null;
+    // سياق مؤقت يُفتح بالضغطة نفسها (لا يُستعمل للصوت) حتى يسمح المتصفح بالتشغيل
+    const warm = SFX.fresh();
     try {
       // إلغاء الصدى يبقى مطفأً دائماً (وإلا مسح المتصفح صوتك المسموع)، وتقليل الضجيج وتوحيد الصوت اختياريان
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: !!P.ns, autoGainControl: !!P.ns, channelCount: 1, latency: 0 } });
     } catch (e) { b.disabled = false; b.textContent = '▶ ادخل المحراب'; ctx.toast?.('🎙️ اسمح للموقع باستخدام الميكروفون: ' + (e.message || '')); return; }
-    try { if (ac.state !== 'running') await ac.resume(); } catch {}
+    // سياق جديد لكل جلسة بمعدل الميكروفون نفسه: إعادة استعمال سياق قديم بعد فتح الميكروفون وإغلاقه كانت تسبب التشويش والانقطاع
+    const tr = stream.getAudioTracks()[0], st = tr?.getSettings?.() || {};
+    try { warm?.close(); } catch {}
+    ac = SFX.fresh(st.sampleRate ? { sampleRate: st.sampleRate } : {}) || SFX.fresh();
+    log(`start ac=${ac.sampleRate}Hz state=${ac.state} mic=${st.sampleRate || '?'}Hz ch=${st.channelCount || '?'} ns=${st.noiseSuppression} agc=${st.autoGainControl} ec=${st.echoCancellation}`);
+    { const A = ac; A.onstatechange = () => log('ac ' + A.state); }
+    tr && (tr.onended = () => log('mic ended'));
+    if (ac.state !== 'running') { try { await ac.resume(); } catch {} }
+    if (ac.state !== 'running') {
+      // آيفون أحياناً يحتاج ضغطة ثانية بعد إذن الميكروفون
+      b.disabled = false; b.textContent = '▶ اضغط مرة أخرى لبدء الصوت';
+      b.onclick = async () => { try { await ac.resume(); } catch {} b.onclick = start; if (ac.state === 'running') begin(); };
+      return;
+    }
+    begin();
+  }
+  async function begin() {
     const src = ac.createMediaStreamSource(stream);
     ch = await SFX.chain(ac, fx(), { live: true });
     vol = ac.createGain(); vol.gain.value = P.vol;
     an = ac.createAnalyser(); an.fftSize = 1024;
     src.connect(ch.input); ch.out.connect(vol).connect(ac.destination); ch.dry.connect(an);
+    dst = ac.createMediaStreamDestination(); ch.rec.connect(dst); // مخرج تسجيل واحد للجلسة كلها
     try { lock = await navigator.wakeLock?.request('screen'); } catch {}
     t0 = performance.now(); lastT = t0; voiced = 0; credited = 0;
     // تشخيص: تأخر الصوت، ونوع السماعة (البلوتوث يحوّل الجوال إلى وضع المكالمات فتنخفض الجودة)
@@ -79,6 +101,7 @@ export function mountMihrab(ctx) {
       <label class="mh-sl">🕌 مقدار الصدى<input type="range" id="mhW" min="0" max="100" value="${Math.round(P.wet * 100)}"></label>
       <label class="mh-sl">🔊 صوتك في السماعة<input type="range" id="mhVol" min="0" max="150" value="${Math.round(P.vol * 100)}"></label>
       <div class="car-btns"><button type="button" class="car-b rec" id="mhRec">⏺ سجّل</button><button type="button" class="car-b end" id="mhEnd">⏹ اخرج</button></div>
+      <button type="button" class="mh-diag-b" id="mhDiag">🩺 تشخيص الصوت</button>
       <small class="mh-diag">${diag.lat ? `⏱️ تأخر الصوت: ${ar(diag.lat)} ملّي ثانية · ` : ''}🎙️ ${esc(diag.lab || 'الميكروفون')}</small>
       <div id="mhTakes"></div></div>`;
     ov.querySelectorAll('[data-pl]').forEach((b) => (b.onclick = () => { P.rv = b.dataset.pl; saveP(P); ch.set(fx()); ov.querySelectorAll('[data-pl]').forEach((x) => x.classList.toggle('on', x === b)); }));
@@ -86,6 +109,7 @@ export function mountMihrab(ctx) {
     $('#mhVol').oninput = (e) => { P.vol = +e.target.value / 100; saveP(P); vol.gain.setTargetAtTime(P.vol, ac.currentTime, 0.02); };
     $('#mhRec').onclick = () => (rec ? stopRec() : startRec());
     $('#mhEnd').onclick = stop;
+    $('#mhDiag').onclick = showDiag;
     paintTakes();
     const cv = $('#mhWave'), g = cv.getContext('2d'), data = new Uint8Array(an.fftSize), orb = $('#mhOrb');
     const loop = () => {
@@ -111,20 +135,21 @@ export function mountMihrab(ctx) {
 
   function startRec() {
     try {
-      const dst = ac.createMediaStreamDestination(); ch.rec.connect(dst);
       const mt = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || '';
+      const T0 = performance.now();
       const r = new MediaRecorder(dst.stream, mt ? { mimeType: mt, audioBitsPerSecond: 48000 } : undefined), parts = [];
       r.ondataavailable = (e) => e.data?.size && parts.push(e.data);
       r.onstop = async () => {
-        try { ch.rec.disconnect(dst); } catch {}
-        const dur = (performance.now() - recT0) / 1000;
-        if (dur < 3) { ctx.toast?.('التسجيل قصير جداً.'); return; }
+        const dur = (performance.now() - T0) / 1000;
+        if (dur < 3) { log(`rec short ${dur.toFixed(1)}s`); ctx.toast?.('التسجيل قصير جداً.'); return; }
         const t = { id: 't' + Date.now().toString(36), pn: me.id, at: new Date().toISOString(), dur: Math.round(dur), fx: fx(), blob: new Blob(parts, { type: r.mimeType || 'audio/webm' }) };
+        log(`rec stop ${Math.round(dur)}s ${t.blob.type} ${Math.round(t.blob.size / 1024)}KB parts=${parts.length}`);
         await putTake(t);
         const all = await listTakes(me.id); for (const x of all.slice(6)) await delTake(x.id);
         ctx.toast?.('حُفظ تسجيلك على جهازك ✓'); paintTakes();
       };
-      r.start(1000); rec = r; recT0 = performance.now();
+      r.onerror = (e) => log('rec error ' + (e.error?.name || e.name));
+      r.start(1000); rec = r; recT0 = T0; log(`rec start ${r.mimeType} ac=${ac.state}`);
       recTimer = setTimeout(stopRec, REC_MAX * 1000);
       const b = $('#mhRec'); b.textContent = '⏹ أوقف التسجيل'; b.classList.add('on');
     } catch (e) { ctx.toast?.('تعذّر التسجيل: ' + e.message); }
@@ -146,9 +171,13 @@ export function mountMihrab(ctx) {
       if (playing?.b === b && !playing.p.paused) { playing.p.pause(); b.textContent = '▶'; return; }
       playing?.p.dispose(); if (playing?.b) playing.b.textContent = '▶';
       if (ch && vol) vol.gain.setTargetAtTime(0, ac.currentTime, 0.02); // لا يختلط صوتك المباشر بالتسجيل
-      const p = SFX.player(t.blob, { ...t.fx, nr: 0 }); playing = { p, b };
+      // أثناء الجلسة: بسياقها نفسه. خارجها: سياق جديد بمعدل العتاد الحالي
+      let pc = ac;
+      if (!pc || pc.state === 'closed') { try { pac?.close(); } catch {} pac = SFX.fresh(); pc = pac; }
+      const p = SFX.player(t.blob, { ...t.fx, nr: 0 }, { ac: pc }); playing = { p, b };
+      log(`play take ${t.blob.type} ${Math.round(t.blob.size / 1024)}KB ctx=${pc.sampleRate}Hz ${pc.state}${ac ? ' (live)' : ''}`);
       p.onended = () => { b.textContent = '▶'; if (ch && vol) vol.gain.setTargetAtTime(P.vol, ac.currentTime, 0.05); };
-      b.textContent = '⏸'; try { await p.play(); } catch (e) { b.textContent = '▶'; ctx.toast?.('تعذّر التشغيل'); }
+      b.textContent = '⏸'; try { await p.play(); } catch (e) { b.textContent = '▶'; log('play error ' + e.message); ctx.toast?.('تعذّر التشغيل: ' + e.message); }
     }));
     h.querySelectorAll('[data-td]').forEach((b) => (b.onclick = async () => { await delTake(takes[+b.dataset.td].id); paintTakes(); }));
     h.querySelectorAll('[data-tn]').forEach((b) => (b.onclick = () => nominate(takes[+b.dataset.tn])));
@@ -170,6 +199,20 @@ export function mountMihrab(ctx) {
     };
   }
 
+  /** 🩺 تقرير تشخيص يُنسخ ويُرسل للمطوّر */
+  function showDiag() {
+    const ua = navigator.userAgent.replace(/\s*\([^)]*\)\s*/g, ' ').slice(0, 140), dev = (navigator.userAgent.match(/\(([^)]*)\)/) || [])[1] || '';
+    const txt = [`الجهاز: ${dev}`, `المتصفح: ${ua}`, `الميكروفون: ${diag.lab || '-'}`, `بلوتوث: ${diag.bt ? 'نعم' : 'لا'} · تأخر: ${diag.lat || '?'}ms`,
+      `السياق الآن: ${ac ? `${ac.sampleRate}Hz ${ac.state} base=${Math.round((ac.baseLatency || 0) * 1000)}ms out=${Math.round((ac.outputLatency || 0) * 1000)}ms` : 'لا جلسة'}`,
+      `الإعدادات: مكان=${P.rv} صدى=${Math.round(P.wet * 100)}% صوت=${Math.round(P.vol * 100)}% ضجيج=${P.ns ? 'نعم' : 'لا'}`,
+      `التسجيلات: ${takes.map((t) => `${t.blob?.type || '?'} ${Math.round((t.blob?.size || 0) / 1024)}KB ${t.dur}s`).join(' | ') || '-'}`, '— السجل —', ...LOG].join('\n');
+    const box = document.createElement('div'); box.className = 'mh-sheet';
+    box.innerHTML = `<div><h3>🩺 تشخيص الصوت</h3><p class="small">انسخ هذا التقرير وأرسله لمعلمك أو للمطوّر ليعرف مكان الخلل بالضبط.</p><pre class="mh-log">${esc(txt)}</pre>
+      <div class="row"><button type="button" class="car-go" id="dgCp">📋 انسخ التقرير</button><button type="button" class="car-b" id="dgX">إغلاق</button></div></div>`;
+    ov.appendChild(box);
+    box.querySelector('#dgX').onclick = () => box.remove();
+    box.querySelector('#dgCp').onclick = async (e) => { try { await navigator.clipboard.writeText(txt); e.currentTarget.textContent = '✓ نُسخ'; } catch { const r = document.createRange(); r.selectNodeContents(box.querySelector('pre')); getSelection().removeAllRanges(); getSelection().addRange(r); e.currentTarget.textContent = 'حدّد النص وانسخه'; } };
+  }
   function stop() {
     stopRec(); cancelAnimationFrame(raf);
     if (voiced - credited >= 20) ctx.onVoiced?.(Math.round(voiced - credited)); // ما بقي من الدقيقة الأخيرة
@@ -177,14 +220,17 @@ export function mountMihrab(ctx) {
     ctx.onSession?.(Math.round(voiced));
     try { stream?.getTracks().forEach((x) => x.stop()); } catch {}
     try { ch?.dispose(); vol?.disconnect(); an?.disconnect(); } catch {}
-    stream = ch = vol = an = null;
+    playing?.p.dispose(); playing = null;
+    const old = ac; ac = null; setTimeout(() => { try { old?.close(); } catch {} }, 300);
+    log('stop');
+    stream = ch = vol = an = dst = null;
     try { lock?.release(); } catch {} lock = null;
     if (!dead) setup();
   }
   function destroy() {
     if (dead) return;
     if (stream) stop();
-    dead = true; playing?.p.dispose();
+    dead = true; playing?.p.dispose(); try { pac?.close(); } catch {}
     document.documentElement.classList.remove('car-on'); ov.remove(); ctx.onClose?.();
   }
   setup();

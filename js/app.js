@@ -13,7 +13,7 @@ import { mountCheer, cheerCfg, cleanCfg, setCfgCache, splitEmojis, CHEER_MAX, PH
 import { mountAyahOfDay } from './ayahday.js';
 import { mountIqraStudent, mountIqraTeacher, iqraCfg, iqraBonus, IQ_DEFAULT } from './iqra.js';
 import { openClassroom } from './classroom.js';
-import { LIVE_MIN, MATCH_H, waitingOn as heroWaiting, AI_PENALTY, AI_MAX, PTS as HPTS, matchWinner, sideOf, tiebreak, rangeText as hRange, firstRound, advance as heroAdvance, heroBonus, stageLabel, bracketHtml, usedBy as heroUsed, kindLabel } from './heroes.js';
+import { LIVE_MIN, MATCH_H, waitingOn as heroWaiting, roundEnd as heroRoundEnd, AI_PENALTY, AI_MAX, PTS as HPTS, matchWinner, sideOf, tiebreak, rangeText as hRange, firstRound, advance as heroAdvance, heroBonus, stageLabel, bracketHtml, usedBy as heroUsed, kindLabel } from './heroes.js';
 import { taskFor, taskStudents, targetLabel, buildTarget, tClasses, tStudents, taskEnd, taskStarted, taskClosed, riyadhDate, toLocalInput } from './targets.js';
 import { TEMPLATES, seasonStatus, activeSeason, seasonRange, seasonExtra, seasonBarHtml, seasonBoardHtml, daysLeftText, fmtDay, todayStr } from './season.js';
 import { PRESETS, KH_PTS, normSegs, khTotal, khDone, khActive, khForClass, newKeys, nextGap, contributors, khBonus, khLabel, daysLeft, detailHtml as khDetailHtml, groupCertificate } from './khatma.js';
@@ -194,6 +194,19 @@ async function getFile(f, btn, open = false) {
   finally { if (btn) { btn.disabled = false; btn.textContent = label; } }
 }
 const canView = (f) => /pdf|image|audio|video|text/i.test(f.mime || '');
+/** ⏳ سطر موعد انتهاء الدور الحالي في بطولة الأبطال */
+function roundEndTxt(x, ms) {
+  if (x?.status !== 'running') return '';
+  const r = heroRoundEnd(ms || []); if (!r) return '';
+  const nm = r.stage === 'class' ? `الدور ${ar(r.round)}` : 'الدور الحالي';
+  if (r.unsched) return `⏳ ${nm}: ينتظر تحديد موعد المباراة المباشرة`;
+  if (!r.end) return '';
+  const t = new Date(r.end), left = t.getTime() - Date.now();
+  const when = ar(t.toLocaleString('ar', { weekday: 'long', hour: 'numeric', minute: '2-digit' }));
+  const pl = (n, one, two, few, many) => (n === 1 ? one : n === 2 ? two : n <= 10 ? `${ar(n)} ${few}` : `${ar(n)} ${many}`);
+  const rel = left <= 0 ? 'انتهت المهلة، ويُحسم الآن' : left < 3600e3 ? `بعد ${pl(Math.max(1, Math.round(left / 60e3)), 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة')}` : left < 864e5 ? `بعد ${pl(Math.round(left / 3600e3), 'ساعة', 'ساعتين', 'ساعات', 'ساعة')}` : `بعد ${pl(Math.round(left / 864e5), 'يوم', 'يومين', 'أيام', 'يوماً')}`;
+  return `⏳ ينتهي ${nm} ${when} (${rel})${r.waiting && r.waiting < r.total ? `، بقيت ${ar(r.waiting)} من ${ar(r.total)} مباراة` : ''}، ثم يبدأ الدور التالي`;
+}
 /** 🎚️ ضبط تحسين الصوت مع المعاينة (قبل/بعد). يعيد الإعدادات، أو null إن أُغلقت النافذة */
 function openFxEditor(getSrc, fx, { title = '🎚️ تحسين الصوت', sub = '', ok = '💾 احفظ' } = {}) {
   return new Promise((res) => {
@@ -1785,7 +1798,7 @@ function viewStudent(app) {
     if (!m || tab !== 'tasks') { host.innerHTML = ''; return; }
     const side = sideOf(m, me.id), other = side === 'a' ? m.b : m.a, mine = side === 'a' ? m.ra : m.rb;
     const when = m.live ? (m.startAt ? `📺 مباشرة ${fmtTimeOf(m.startAt)}` : 'مباراة مباشرة، ينتظر تحديد الموعد') : `حتى ${fmtTimeOf(m.deadline)}`;
-    host.innerHTML = `<div class="hero-bar"><span class="hb-ico">🏆</span><div><b>الأبطال: ${mine ? 'سلّمت، بانتظار' : 'مباراتك ضد'} ${esc(other.name)}</b><span class="small">${esc(hRange(m))} · ${esc(when)}</span></div><button class="btn sm gold" type="button" id="hbGo">${mine ? 'المباراة' : 'ابدأ'}</button></div>`;
+    host.innerHTML = `<div class="hero-bar"><span class="hb-ico">🏆</span><div><b>الأبطال: ${mine ? 'سلّمت، بانتظار' : 'مباراتك ضد'} ${esc(other.name)}</b><span class="small">${esc(hRange(m))} · ${esc(when)}</span>${roundEndTxt(heroT, hM) ? `<span class="small hr-end-s">${esc(roundEndTxt(heroT, hM))}</span>` : ''}</div><button class="btn sm gold" type="button" id="hbGo">${mine ? 'المباراة' : 'ابدأ'}</button></div>`;
     $('#hbGo', host).onclick = () => openMatch(m.id);
   }
   /* ✋ التسجيل المسبق في بطولة الأبطال: مربع في الصفحة الرئيسية بعدّاد تنازلي حتى إغلاق التسجيل */
@@ -1852,7 +1865,7 @@ function viewStudent(app) {
     hTab = hTab || (myStage === 'inter' ? 'inter' : me.classId);
     const clsIds = heroT.classIds || [];
     body.innerHTML = `<div class="heroes stack">
-      <div class="hero-top"><div><h2 style="margin:0">🏆 ${esc(heroT.name || 'الأبطال')}</h2><span class="small muted">${esc(stageLabel(heroT, hM))}</span></div></div>
+      <div class="hero-top"><div><h2 style="margin:0">🏆 ${esc(heroT.name || 'الأبطال')}</h2><span class="small muted">${esc(stageLabel(heroT, hM))}</span>${roundEndTxt(heroT, hM) ? `<div class="hr-end">${esc(roundEndTxt(heroT, hM))}</div>` : ''}</div></div>
       ${heroT.status === 'done' && heroT.champion ? `<div class="hero-champ"><div class="hc-cup">🏆</div><div><span class="small">بطل الأبطال</span><b>${esc(heroT.champion.name)}</b>${heroT.runnerUp ? `<span class="small">الوصيف: ${esc(heroT.runnerUp.name)}</span>` : ''}${heroT.third ? `<span class="small">المركز الثالث: ${esc(heroT.third.name)}</span>` : ''}</div></div>` : ''}
       ${m ? (() => { const side = sideOf(m, me.id), other = side === 'a' ? m.b : m.a, mine = side === 'a' ? m.ra : m.rb; return `<div class="card hero-my"><b>⚔️ مباراتك${m.live ? ' المباشرة' : ''}: ضد ${esc(other.name)}</b><span>${esc(hRange(m))}${m.tb ? ` · جولة فاصلة ${ar(m.tb)}` : ''}</span>
         <span class="small muted">${m.live ? (m.startAt ? `تبدأ ${fmtTimeOf(m.startAt)}، ولديك ${ar(LIVE_MIN)} دقائق للتسليم` : 'ينتظر أن يحدد المعلم موعدها') : `آخر موعد ${fmtTimeOf(m.deadline)}`}</span>
@@ -6281,7 +6294,7 @@ function viewTeacher(app) {
         const meta = `<span class="small muted">أُنشئت ${esc(ar(new Date(x.createdAt || 0).toLocaleString('ar', { weekday: 'long', hour: 'numeric', minute: '2-digit' })))} · 🎙️ ${(() => { const k = recN(ms); return k === 0 ? 'لا تسجيلات' : k === 1 ? 'تسجيل واحد' : k === 2 ? 'تسجيلان' : k <= 10 ? `${ar(k)} تسجيلات` : `${ar(k)} تسجيلاً`; })()}${dp ? (dp.dup ? ' · <b style="color:#b42318">مكررة ⏸</b>' : ' · <b style="color:#0d5c46">✅ المعتمدة</b>') : ''}</span>`;
         const wt = x.status === 'running' ? heroWaiting(ms) : [], WHY = { pend: '🎧 تسجيل بانتظار تقييمك (من تبويب التحديات والمسابقات)', tb: '⚖️ جولة فاصلة بعد التعادل', ext: '⏳ تمديد سابق', open: '⏱️ لم يسلّم', live: '📺 مباراة مباشرة' };
         const wHtml = wt.length ? `<details class="hr-wait"><summary>⏳ الدور التالي ينتظر ${wt.length === 1 ? 'مباراة واحدة' : wt.length === 2 ? 'مباراتين' : `${ar(wt.length)} مباريات`}</summary>${wt.map((w) => `<div class="small">• ${esc(w.m.a?.name || '')} × ${esc(w.m.b?.name || '')}: ${WHY[w.why]}${w.why === 'open' || w.why === 'tb' || w.why === 'ext' ? `${w.who.length ? ` (${w.who.map(esc).join(' و')})` : ''}، ${w.over ? 'انتهت المهلة وتُحسم الآن' : `حتى ${ar(new Date(w.until).toLocaleString('ar', { weekday: 'long', hour: 'numeric', minute: '2-digit' }))}`}` : ''}</div>`).join('')}</details>` : '';
-        return `<li${dp?.dup ? ' class="hr-li-dup"' : ''}><div><b>${esc(x.name)}</b><span class="small muted">${esc(stageLabel(x, ms))}${x.champion ? ` · البطل: ${esc(x.champion.name)}` : ''}</span>${meta}${dp?.dup ? '' : wHtml}${need ? `<span class="pill warn">📅 ${need === 1 ? 'مباراة مباشرة تنتظر موعداً' : `${ar(need)} مباريات مباشرة تنتظر مواعيدها`}</span>` : ''}</div>
+        return `<li${dp?.dup ? ' class="hr-li-dup"' : ''}><div><b>${esc(x.name)}</b><span class="small muted">${esc(stageLabel(x, ms))}${x.champion ? ` · البطل: ${esc(x.champion.name)}` : ''}</span>${!dp?.dup && roundEndTxt(x, ms) ? `<span class="hr-end">${esc(roundEndTxt(x, ms))}</span>` : ''}${meta}${dp?.dup ? '' : wHtml}${need ? `<span class="pill warn">📅 ${need === 1 ? 'مباراة مباشرة تنتظر موعداً' : `${ar(need)} مباريات مباشرة تنتظر مواعيدها`}</span>` : ''}</div>
         <div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn sm${need ? ' gold' : ''}" type="button" data-hrv="${esc(x.id)}">إدارة</button>${x.status === 'done' ? `<button class="btn sm gold" type="button" data-hrc="${esc(x.id)}">🏅 الشهادات</button>` : ''}<button class="btn sm danger" type="button" data-hrd="${esc(x.id)}">حذف</button></div></li>`; }).join('')}</ul>` : ''}`;
     $('#hrNew', host) && ($('#hrNew', host).onclick = newTourney);
     wireRegAdmin(host);
@@ -6381,7 +6394,7 @@ function viewTeacher(app) {
       const ms = D.hMatches?.[tid] || [];
       view = view || (ms.some((y) => y.stage === 'inter') ? 'inter' : x.classIds[0]);
       const need = ms.filter((y) => y.live && !y.done);
-      $('#hmgBody', m).innerHTML = `<p class="small muted" style="margin:0">${esc(stageLabel(x, ms))}${x.champion ? ` · 🏆 ${esc(x.champion.name)}` : ''}</p>
+      $('#hmgBody', m).innerHTML = `<p class="small muted" style="margin:0">${esc(stageLabel(x, ms))}${x.champion ? ` · 🏆 ${esc(x.champion.name)}` : ''}</p>${roundEndTxt(x, ms) ? `<p class="hr-end" style="margin:0">${esc(roundEndTxt(x, ms))}</p>` : ''}
         ${need.length ? `<div class="card stack" style="gap:8px"><b>📺 المباريات المباشرة</b>${need.map((y) => `<div class="row" style="justify-content:space-between;gap:6px"><span>${esc(y.a.name)} ⚔️ ${esc(y.b.name)} <small class="muted">${y.third ? '🥉 ' : y.kind === 'final' ? '🏆 ' : ''}${esc(kindLabel(y))} · ${esc(hRange(y, { reveal: true }))}${y.surprise ? ' 🔒' : ''}</small></span>
           <span class="row" style="gap:4px"><input type="datetime-local" data-dt="${esc(y.id)}" value="${y.startAt ? toLocalInput(y.startAt) : ''}"><button class="btn sm primary" type="button" data-sch="${esc(y.id)}">${y.startAt ? 'غيّر الموعد' : 'حدد الموعد'}</button>${y.startAt ? `<button class="btn sm gold" type="button" data-proj="${esc(y.id)}">📺 اعرض</button>` : ''}</span></div>`).join('')}</div>` : ''}
         <div class="hero-tabs">${x.classIds.map((c) => `<button type="button" class="chip${view === c ? ' on' : ''}" data-v="${esc(c)}">${esc(className(c))}</button>`).join('')}<button type="button" class="chip${view === 'inter' ? ' on' : ''}" data-v="inter">🌍 النخبة</button></div>

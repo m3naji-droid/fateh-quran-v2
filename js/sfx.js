@@ -30,6 +30,8 @@ export function unlock() {
   return AC;
 }
 export const ctx = () => unlock();
+/** سياق صوت جديد بمعدل العتاد الحالي (يُنشأ عند الضغطة نفسها). آيفون يغيّر معدل الصوت حين يُفتح الميكروفون ويُغلق، فالسياق القديم يُخرج صوتاً مشوشاً */
+export function fresh(opts = {}) { try { const c = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive', ...opts }); if (c.state === 'suspended') c.resume().catch(() => {}); return c; } catch { return null; } }
 
 /** استجابة صدى صناعية: انعكاسات أولى ثم ذيل يخفت وتلين حدّته مع الوقت */
 const IRS = {};
@@ -107,8 +109,8 @@ export async function chain(ac, fx, { live = false } = {}) {
 }
 
 /** يقص السكوت من الطرفين ويوحّد أعلى مستوى للصوت */
-function prep(buf, f) {
-  const ac = ctx(), ch = buf.numberOfChannels, n = buf.length, sr = buf.sampleRate;
+function prep(buf, f, ac0) {
+  const ac = ac0 || ctx(), ch = buf.numberOfChannels, n = buf.length, sr = buf.sampleRate;
   let pk = 0; for (let c = 0; c < ch; c++) { const x = buf.getChannelData(c); for (let i = 0; i < n; i += 4) pk = Math.max(pk, Math.abs(x[i])); }
   const th = pk * 0.05, w = Math.floor(sr * 0.02), d0 = buf.getChannelData(0);
   const quiet = (a) => { let m = 0; for (let i = a; i < a + w && i < n; i++) m = Math.max(m, Math.abs(d0[i])); return m < th; };
@@ -124,18 +126,18 @@ function prep(buf, f) {
  * مشغّل بالمؤثرات بواجهة قريبة من Audio: play()، pause()، paused، onended، setFx(fx)
  * src: رابط (data: أو blob:) أو Blob
  */
-export function player(src, fx) {
+export function player(src, fx, { ac: AC0 = null } = {}) {
   const P = { paused: true, onended: null, fx: normFx(fx) };
   let buf = null, node = null, ch = null, tail = 0;
   async function load() {
     if (buf) return buf;
     const ab = src instanceof Blob ? await src.arrayBuffer() : await (await fetch(src)).arrayBuffer();
-    const ac = ctx();
+    const ac = AC0 || ctx();
     const raw = await new Promise((res, rej) => { const p = ac.decodeAudioData(ab, res, rej); if (p?.then) p.then(res, rej); });
-    return (buf = prep(raw, P.fx));
+    return (buf = prep(raw, P.fx, ac));
   }
   P.play = async () => {
-    const ac = unlock(); await load();
+    const ac = AC0 || unlock(); if (ac.state === 'suspended') ac.resume().catch(() => {}); await load();
     if (!ch) { ch = await chain(ac, P.fx); ch.out.connect(ac.destination); }
     P.pause(true);
     node = ac.createBufferSource(); node.buffer = buf; node.connect(ch.input);

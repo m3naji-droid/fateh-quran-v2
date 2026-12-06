@@ -67,6 +67,14 @@ export function matchWinner(m, now = Date.now()) {
   if (now > end) { if (ra && !rb) return m.a.pn; if (rb && !ra) return m.b.pn; }
   return null;
 }
+/** موعد انتهاء الدور الحالي: آخر موعد بين مبارياته غير المحسومة (أو المحسومة إن انتهت كلها) */
+export function roundEnd(matches) {
+  const cur = Math.max(0, ...matches.map((m) => m.round)); if (!cur) return null;
+  const R = matches.filter((m) => m.round === cur && !m.bye), open = R.filter((m) => !m.done);
+  const live = R.some((m) => m.live), L = open.length ? open : R;
+  const ends = L.map((m) => (m.live ? (m.startAt ? new Date(m.startAt).getTime() + (LIVE_MIN + 2) * 60e3 : 0) : new Date(m.deadline || 0).getTime())).filter(Boolean);
+  return { round: cur, stage: R[0]?.stage, live, end: ends.length ? new Date(Math.max(...ends)).toISOString() : null, waiting: open.length, total: R.length, unsched: live && open.some((m) => !m.startAt) };
+}
 /** ما ينتظره الدور الحالي قبل أن يبدأ الدور التالي: [{ m, why: 'pend'|'tb'|'ext'|'open'|'live', who: [أسماء من لم يسلّم], until }] */
 export function waitingOn(matches, now = Date.now()) {
   const cur = Math.max(0, ...matches.map((m) => m.round));
