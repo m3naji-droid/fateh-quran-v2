@@ -2474,3 +2474,35 @@ html.car-on, html.car-on body { overflow: hidden; }
 .hr-end-s{display:block;margin-top:4px;color:#fff3c4;font-weight:700;background:rgba(0,0,0,.18);border-radius:8px;padding:3px 8px}
 .mh-diag-b{display:block;margin:12px auto 0;background:transparent;border:1px solid rgba(255,255,255,.2);color:#a9c9bc;border-radius:999px;padding:6px 14px;font:inherit;font-size:12.5px;cursor:pointer}
 .mh-log{direction:ltr;text-align:left;white-space:pre-wrap;font-size:11px;line-height:1.5;background:#06110d;border-radius:10px;padding:10px;max-height:45vh;overflow:auto;margin:0}
+/* 🎓 اختبرني */
+.ft-t.exam:not(.soon){background:linear-gradient(135deg,#3b2604,#a16207 60%,#fcd34d)}
+.ex-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.ex-li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card,#fff)}
+.ex-li>div:first-child{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ex-li.ok{border-color:#86efac;background:#f0fdf4}.ex-li.bad{border-color:#fecaca;background:#fef2f2}.ex-li.wait{border-color:#fde68a;background:#fffbeb}
+.ex-plan{background:#fffbeb;color:#713f12;border-radius:10px;padding:8px 10px;line-height:1.7}
+.ex-intro{text-align:start}.ex-big{font-size:54px;text-align:center}
+.ex-rules{margin:0;padding:0 18px;line-height:2}
+.ex-steps{display:flex;gap:6px;justify-content:center;margin:0 0 10px}.ex-steps i{width:34px;height:6px;border-radius:3px;background:var(--line)}.ex-steps i.d{background:#16a34a}.ex-steps i.on{background:#ca8a04}
+.ex-q{margin-bottom:12px;text-align:center;align-items:center}
+.ex-give{font-family:var(--qfont,'Amiri Quran','Amiri',serif);font-size:30px;line-height:2;color:#713f12;background:#fffbeb;border-radius:14px;padding:6px 16px}
+.quran .w.given{color:#a16207!important;background:#fef3c7!important}
+.ex-score{display:flex;flex-direction:column;align-items:center;gap:0;padding:14px;border-radius:16px;background:#f5f5f4}
+.ex-score b{font-size:54px;line-height:1.1}.ex-score span{font-size:13px;opacity:.7}.ex-score em{font-style:normal;font-weight:700;font-size:18px;margin-top:4px}
+.ex-score.ok{background:#dcfce7;color:#14532d}.ex-score.bad{background:#fee2e2;color:#7f1d1d}
+.ex-rw{margin:0;text-align:center;font-weight:700;color:#713f12}
+.ex-tj{display:flex;flex-direction:column;gap:6px}.ex-tj>div{display:flex;flex-wrap:wrap;gap:6px}
+.ex-rows{display:flex;flex-direction:column;gap:10px}
+.ex-row{border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.ex-rh{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.ex-g{font-size:22px;font-weight:800}.ex-g small{font-size:12px;opacity:.6;font-weight:400}
+.ex-tg{display:flex;align-items:center;gap:6px;font-size:13px}.ex-tg input{width:72px}
+.ex-chips{display:flex;flex-wrap:wrap;gap:6px}
+.ex-txt{font-size:22px;line-height:2.1;padding:8px;background:#fafaf9;border-radius:10px}
+.ex-w{border-radius:4px;padding:0 2px}.ex-w.c{color:#15803d}.ex-w.w{color:#b91c1c;background:#fee2e2}.ex-w.m{color:#9a3412;background:#ffedd5;text-decoration:line-through}
+.ex-w.tj{text-decoration:underline wavy #7c3aed;text-underline-offset:6px}.ex-w.given{color:#a16207;background:#fef3c7}
+.ex-ae{color:#a16207;font-size:.8em}
+.ex-set summary{cursor:pointer;font-weight:700}
+.ex-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:10px 0}.ex-grid label{display:flex;flex-direction:column;gap:4px;font-size:12.5px}
+.ex-fin{background:#fffbeb;border-radius:10px;padding:8px 10px}
+.gl-ex{margin-top:6px}

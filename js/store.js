@@ -341,6 +341,16 @@ const local = {
   async listBuddyProg(wk) { return Object.values(LS.get('buddyProg', {})).filter((x) => x.wk === wk); },
   // 🕌 المحراب: من يراه، وترشيحات الطلاب لصوت الأسبوع
   async getMihrabCfg() { return LS.get('mihrabCfg', null); },
+  // 🎓 اختبرني
+  async getExamCfg() { return LS.get('examCfg', null); },
+  async setExamCfg(c) { LS.set('examCfg', { ...c, at: now() }); },
+  async addExam(x) { const m = LS.get('exams', {}), id = uid(); m[id] = { ...x, uid: 'u' + x.pn, at: now() }; LS.set('exams', m); return id; },
+  async saveExam(id, patch) { const m = LS.get('exams', {}); if (m[id]) { m[id] = { ...m[id], ...patch }; LS.set('exams', m); } },
+  async listExams() { return Object.entries(LS.get('exams', {})).map(([id, v]) => ({ id, ...v })); },
+  async listMyExams(pn) { return Object.entries(LS.get('exams', {})).filter(([, v]) => v.pn === pn).map(([id, v]) => ({ id, ...v })); },
+  async delExam(id) { const m = LS.get('exams', {}); delete m[id]; LS.set('exams', m); LS.set('examAudio_' + id, null); },
+  async saveExamAudio(id, i, blob) { const m = LS.get('examAudio_' + id, {}) || {}; m[i] = { b64: await blobToB64(blob), mime: blob.type }; try { LS.set('examAudio_' + id, m); } catch {} return { parts: 1, mime: blob.type }; },
+  async getExamAudio(id, i) { return (LS.get('examAudio_' + id, {}) || {})[i] || null; },
   async setMihrabCfg(c) { LS.set('mihrabCfg', { ...c, at: now() }); },
   async addVoiceNom(meta, blob) { const m = LS.get('voiceNoms', {}), id = uid(); m[id] = { ...meta, uid: 'u' + meta.pn, at: now(), b64: await blobToB64(blob), mime: blob.type }; LS.set('voiceNoms', m); return id; },
   async listVoiceNoms() { return Object.entries(LS.get('voiceNoms', {})).map(([id, v]) => { const { b64, ...r } = v; return { id, ...r }; }); },
@@ -918,6 +928,21 @@ async function makeCloud() {
     async listBuddyProg(wk) { await ensureAnon(); return (await getDocs(query(collection(db, 'buddyProg'), where('wk', '==', wk)))).docs.map((d) => d.data()); },
     // 🕌 المحراب
     async getMihrabCfg() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'mihrabCfg')); return d.exists() ? d.data() : null; },
+    // 🎓 اختبرني: exams/{id} وتسجيلات كل سؤال في exams/{id}/audio/q{i}_p{k}
+    async getExamCfg() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'examCfg')); return d.exists() ? d.data() : null; },
+    async setExamCfg(c) { await setDoc(doc(db, 'leaderboard', 'examCfg'), { ...c, at: now() }); },
+    async addExam(x) { const r = doc(collection(db, 'exams')); await setDoc(r, { ...x, uid: auth.currentUser.uid, at: now() }); return r.id; },
+    async saveExam(id, patch) { await updateDoc(doc(db, 'exams', id), patch); },
+    async listExams() { await ensureAnon(); return list('exams'); },
+    async listMyExams() { await ensureAnon(); return (await getDocs(query(collection(db, 'exams'), where('uid', '==', auth.currentUser.uid)))).docs.map((d) => ({ id: d.id, ...d.data() })); },
+    async delExam(id) { const ds = (await getDocs(collection(db, 'exams', id, 'audio'))).docs; for (const d of ds) await deleteDoc(d.ref).catch(() => {}); await deleteDoc(doc(db, 'exams', id)); },
+    async saveExamAudio(id, i, blob) {
+      const b64 = await blobToB64(blob), P = 900000, n = Math.ceil(b64.length / P);
+      if (n > 6) throw new Error('التسجيل طويل جداً');
+      for (let k = 0; k < n; k++) await setDoc(doc(db, 'exams', id, 'audio', `q${i}_p${k}`), { b64: b64.slice(k * P, (k + 1) * P) });
+      return { parts: n, mime: blob.type };
+    },
+    async getExamAudio(id, i, parts = 1, mime = '') { await ensureAnon(); let b64 = ''; for (let k = 0; k < parts; k++) { const p = await getDoc(doc(db, 'exams', id, 'audio', `q${i}_p${k}`)); b64 += p.exists() ? p.data().b64 : ''; } return b64 ? { b64, mime } : null; },
     async setMihrabCfg(c) { await setDoc(doc(db, 'leaderboard', 'mihrabCfg'), { ...c, at: now() }); },
     // ترشيح لصوت الأسبوع: المستند أولاً ثم أجزاء الصوت (القواعد تتحقق من صاحب المستند)
     async addVoiceNom(meta, blob) {

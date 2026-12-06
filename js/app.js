@@ -55,14 +55,14 @@ function voiceWk(v) {
 /* ---- إعلانات غنية: ألبوم صور، ورسالة صوتية، وزر ينقل الطالب ---- */
 /* أقسام المعلم: [المفتاح، الاسم، الرمز، رئيسي في شريط الجوال] */
 const TNAV = [['home', 'لوحة اليوم', '🏠', 1], ['subs', 'الواجبات والتسليم', '📥', 1], ['watch', 'المتابعة', '👀', 1], ['honor', 'لوحة الشرف', '🏆', 1],
-  ['comp', 'التحديات والمسابقات', '⚔️'], ['shop', 'المتجر والمكافآت', '🛍️'], ['qasr', 'أرض المقرأة', '🏰'], ['waqf', 'وقف المقرأة', '🕌'], ['car', 'وضع السيارة', '🚗'], ['mihrab', 'المحراب', '🎧'], ['goals', 'الأهداف والرفيق', '🎯'], ['files', 'الملفات', '📁'],
+  ['comp', 'التحديات والمسابقات', '⚔️'], ['shop', 'المتجر والمكافآت', '🛍️'], ['qasr', 'أرض المقرأة', '🏰'], ['waqf', 'وقف المقرأة', '🕌'], ['car', 'وضع السيارة', '🚗'], ['mihrab', 'المحراب', '🎧'], ['goals', 'الأهداف والرفيق', '🎯'], ['exams', 'اختبرني', '🎓'], ['files', 'الملفات', '📁'],
   ['ann', 'الإعلانات', '📢'], ['fb', 'رأيك يهمنا', '💬'], ['reports', 'التقارير', '📊'], ['settings', 'الإعدادات', '⚙️']];
 /* أقسام «الواجبات والتسليم» الداخلية: [المفتاح، الاسم، الرمز] */
 const TSUB = [['subs', 'التسليمات', '📥'], ['tasks', 'الواجبات', '📝'], ['people', 'الصفوف والطلاب', '👥'], ['errors', 'الأخطاء والدرجات', '🎯'], ['iqra', 'اقرأ وارتقِ', '📖'], ['play', 'العب وتعلّم', '🎮']];
 const TGROUP = Object.fromEntries(TSUB.map(([k]) => [k, 'subs']));
 /** كل الأقسام (للوحة اليوم والبحث) */
 const TALL = [...TNAV.slice(0, 2), ...TSUB.slice(1).map(([k, l, i]) => [k, l, i]), ...TNAV.slice(2)];
-const TBADGE = { watch: 1, iqra: 1, fb: 1 };
+const TBADGE = { watch: 1, iqra: 1, fb: 1, exams: 1 };
 const CDCFG = { v: undefined }; // موعد العد التنازلي الذي حدده المعلم (يُحمّل مرة)
 const ANN_MAX_IMGS = 4;
 const ANN_ACTS = [
@@ -449,6 +449,10 @@ function mountRecite(root, opts) {
   const text = $('#rcText', root);
   const wEls = $$('.w', text);
   if (riskSet) riskSet.forEach((i) => wEls[i]?.classList.add('risk'));
+  // 🎓 الاختبار: أول كلمات المقطع ظاهرة (بداية الآية)، وعدد التلميحات يُحفظ مع التسليم
+  const showStart = () => { for (let i = 0; i < (opts.reveal || 0); i++) wEls[i]?.classList.add('revealed', 'given'); };
+  showStart();
+  let hints = 0, endT = 0;
   let last = null; // آخر نتيجة
   let sess = null;
   let lastBlob = null, lastDuration = 0, lastTranscript = '', lastDiag = null;
@@ -469,7 +473,7 @@ function mountRecite(root, opts) {
   $('#rcHint', root).onclick = () => {
     const pos = last ? last.position : 0;
     const el = wEls.slice(pos).find((w) => !w.classList.contains('revealed') && !w.classList.contains('correct'));
-    if (el) el.classList.add('revealed');
+    if (el) { el.classList.add('revealed'); hints++; opts.onHint?.(hints); }
   };
 
   // تلميح حكم التجويد / ما سُمع
@@ -579,7 +583,11 @@ function mountRecite(root, opts) {
   function onTranscript(t) {
     $('#rcLive', root).textContent = t.split(' ').slice(-14).join(' ');
     const now = Date.now();
-    const run = () => { last = align(words, t, { partial: true }); paint(last, true); throttle = Date.now(); $('#rcStatus', root).textContent = `وصلت إلى الكلمة ${ar(last.position)} من ${ar(words.length)}`; };
+    const run = () => {
+      last = align(words, t, { partial: true }); paint(last, true); throttle = Date.now(); $('#rcStatus', root).textContent = `وصلت إلى الكلمة ${ar(last.position)} من ${ar(words.length)}`;
+      // 🎓 يتوقف وحده عند نهاية المقطع (بعد سكوت قصير حتى لا يُقطع آخر الكلمة)
+      if (opts.autoEnd) { clearTimeout(endT); if (last.position >= words.length) endT = setTimeout(() => { if (sess?.active) { toast('✓ وصلت إلى نهاية المقطع'); finishRec(); } }, 1800); }
+    };
     clearTimeout(pendingT);
     if (now - throttle > 250) run(); else pendingT = setTimeout(run, 250);
   }
@@ -628,6 +636,7 @@ function mountRecite(root, opts) {
     pop?.remove();
     $('#rcResult', root).innerHTML = ''; $('#rcLive', root).innerHTML = ''; $('#rcGo', root).innerHTML = '';
     wEls.forEach((el) => el.classList.remove('correct', 'wrong', 'missing', 'cursor', 'revealed'));
+    showStart(); hints = 0; clearTimeout(endT);
     last = null; liveReset();
     // جهاز لا يجمع التسجيل والتعرف: في الواجبات يُسجَّل للمعلم فقط، وفي التدريب والتحديات تظهر الكلمات بلا تسجيل
     const nd = devCaps.noDual || devCaps.tryNoDual;
@@ -661,6 +670,7 @@ function mountRecite(root, opts) {
       return;
     }
     micB.disabled = false;
+    opts.onStart?.();
     const mic = $('#rcMic', root);
     mic.classList.add('rec'); mic.innerHTML = STOP_SVG; mic.setAttribute('aria-label', 'إنهاء التسميع');
     $('#rcStatus', root).textContent = hasRecognition ? 'أستمع إليك… اقرأ بصوت واضح.' : 'جارٍ التسجيل…';
@@ -840,7 +850,7 @@ function mountRecite(root, opts) {
   }
 
   function buildSubmission() {
-    const base = { surah, from, to, mode, duration: lastDuration, transcript: lastTranscript.slice(0, 5000), dev: devInfo(lastDiag), ...(aiRes ? { ai: aiRes } : aiCtl && !aiFailed && !aiCtl.signal.aborted ? { aiRunning: true } : {}) };
+    const base = { surah, from, to, mode, hints, duration: lastDuration, transcript: lastTranscript.slice(0, 5000), dev: devInfo(lastDiag), ...(aiRes ? { ai: aiRes } : aiCtl && !aiFailed && !aiCtl.signal.aborted ? { aiRunning: true } : {}) };
     if (!last) return { ...base, auto: false, percent: null, statuses: '', mistakes: [], counts: null, wpm: 0, why: noWordsWhy() };
     const sc = score(last, lastDuration);
     const code = { correct: 'c', wrong: 'w', missing: 'm', pending: 'm' };
@@ -2426,6 +2436,7 @@ function viewStudent(app) {
     }).catch(() => {});
     // 🚗 وضع السيارة: لمن اختارهم المعلم
     store.getMihrabCfg().then((c) => { FEAT.mihrab = { on: carVisible(c, me.id, me.classId) }; paintFeat(); }).catch(() => { FEAT.mihrab = { on: false }; paintFeat(); });
+    loadExamS();
     store.getCarCfg().then((c) => { const on = carVisible(c, me.id, me.classId); FEAT.car = { on, reciter: c?.reciter || '' }; paintFeat(); const cta = $('#carCta', app); if (cta) cta.hidden = !on; }).catch(() => { FEAT.car = { on: false }; paintFeat(); });
     store.getPlay(me.id).then((st) => { FEAT.stars = Object.values(st?.st || {}).reduce((n, r) => n + ['t1', 't2', 't3'].filter((k) => r?.[k]).length, 0); paintFeat(); }).catch(() => {});
     store.getPlayCfg().then((c) => { const on = !!c && (c.mode === 'all' || (c.mode === 'classes' && (c.classes || []).includes(me.classId)) || (c.mode === 'pns' && (c.pns || []).includes(me.id))); FEAT.playOk = true; paintFeat(); if (on !== playOn) { playOn = on; if ($('#stBody', app) && !offPlay) draw(); } }).catch(() => {});
@@ -2515,6 +2526,7 @@ function viewStudent(app) {
   }
 
   function draw() {
+    if (exView) return; // صفحة الاختبار مفتوحة: لا تُمسح بتحديث في الخلفية
     comp?.destroy(); comp = null; stopCheer(); offIqra?.(); offIqra = null; offHonor?.(); offHonor = null; offPlay?.(); offPlay = null; offQasr?.(); offQasr = null;
     if (tab === 'iqra' && !iqraOn) tab = 'tasks';
     if (tab === 'qasr' && !qasrOn) tab = 'tasks';
@@ -2767,6 +2779,7 @@ function viewStudent(app) {
       { k: 'qasr', ic: '🏰', t: 'قصري', on: !!FEAT.qasr?.on, sub: FEAT.qasr?.gifts ? `🎁 ${ar(FEAT.qasr.gifts)} ${FEAT.qasr.gifts === 1 ? 'دعابة جديدة' : FEAT.qasr.gifts === 2 ? 'دعابتان' : 'جديدة'}` : FEAT.qasr?.lv == null ? 'اختر أرضك' : `المرحلة ${ar(FEAT.qasr.lv)} من ١٢`, p: FEAT.qasr?.lv != null ? FEAT.qasr.lv / 12 : null },
       { k: 'car', ic: '🚗', t: 'وضع السيارة', on: !!FEAT.car?.on, sub: 'راجع بصوتك' },
       { k: 'mihrab', ic: '🕌', t: 'المحراب', on: !!FEAT.mihrab?.on, sub: 'اسمع صوتك بالصدى' },
+      { k: 'exam', ic: '🎓', t: 'اختبرني', on: !!FEAT.exam?.on, sub: FEAT.exam?.sub || 'اختبار جزء أو سورة' },
       { k: 'waqf', ic: (W?.type === 'masjid' ? '🕌' : W?.type === 'water' ? '💧' : W?.type === 'lib' ? '📚' : '📖'), t: W?.type && W.type !== 'mushaf' ? 'الوقف' : 'وقف المصاحف', on: !!FEAT.waqf?.on, sub: W?.status === 'delivered' ? '✅ تمّ الوقف' : done != null ? `${ar(done)} من ${ar(units)}` : 'شارك بعملاتك', p: done != null && units ? done / units : null },
     ];
     host.innerHTML = T.map((x) => { const isNew = x.on && !pref.get('featSeen_' + x.k + '_' + me.id, false);
@@ -2777,6 +2790,7 @@ function viewStudent(app) {
       pref.set('featSeen_' + k + '_' + me.id, true);
       if (k === 'car') { openCar(); paintFeat(); return; }
       if (k === 'mihrab') { openMihrab(); paintFeat(); return; }
+      if (k === 'exam') { openExam(); paintFeat(); return; }
       if (k === 'play') tab = 'play'; else { tab = 'qasr'; qasrView = k === 'qasr' ? 'mine' : 'waqf'; }
       draw(); setTimeout(() => $('#stBody', app)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
     }));
@@ -3134,6 +3148,7 @@ function viewStudent(app) {
           return `<div class="gl-item"><div class="gl-ring" style="--p:${pc}"><b>${ar(pc)}٪</b></div><div class="gl-tx"><b>${esc(GM.goalTitle(g))}</b><span class="pill ${c}">${t}</span>
             <small>${ar(S.n)} من ${ar(g.total)} آية${g.status === 'done' ? (g.paid ? ' · 🎁 وصلت مكافأتك' : ' · 🎁 مكافأتك في الطريق') : ` · ${S.left ? `بقي ${GM.daysTxt(S.left)}، ${ar(S.need)} آية يومياً` : 'انتهى موعده، وأكمل لتأخذ مكافأتك'}`}</small>
             <small>🎁 🪙 ${ar(rw.c)} و⭐ ${ar(rw.p)} شرف</small>
+            ${g.status === 'done' && !GM.isReview(g) && FEAT.exam?.on ? `<button class="btn sm gl-ex" type="button" data-glex="${esc(g.kind === 'juz' ? 'juz' : 'surah')}:${g.kind === 'juz' ? g.juz : g.surah}:${esc(g.id)}">🎓 اطلب اختباراً فيه</button>` : ''}
             ${g.status === 'active' && S.todo ? `<div class="gl-today">📖 وِرد اليوم: <b>${esc(rangeLabel(S.todo.surah, S.todo.from, S.todo.to))}</b><button class="btn sm primary" type="button" data-glgo="${esc(g.id)}">ابدأ</button></div>` : ''}</div>
             ${g.status === 'active' ? `<button class="gl-x" type="button" data-glx="${esc(g.id)}" aria-label="إلغاء الهدف">⋯</button>` : ''}</div>`; }).join('')}</div>`;
     }
@@ -3156,6 +3171,7 @@ function viewStudent(app) {
     h.innerHTML = html;
     wireFiles(h); const fa = $('#flAllS', h); if (fa) fa.onclick = () => openFiles();
     const n = $('#glNew', h); if (n) n.onclick = newGoal;
+    $$('[data-glex]', h).forEach((b) => (b.onclick = () => { const [kind, n, goal] = b.dataset.glex.split(':'); openExam({ kind, n: +n, goal }); }));
     $$('[data-glgo]', h).forEach((b) => (b.onclick = () => { const g = GL.find((x) => x.id === b.dataset.glgo), S = GM.goalState(g); pendingPractice = { ...S.todo, mode: 'hifz' }; tab = 'practice'; draw(); scrollTo(0, 0); }));
     $$('[data-glx]', h).forEach((b) => (b.onclick = async () => {
       const g = GL.find((x) => x.id === b.dataset.glx);
@@ -3253,6 +3269,40 @@ function viewStudent(app) {
     });
   }
   /* --- 🕌 المحراب --- */
+  /* 🎓 اختبرني */
+  let exView = null;
+  async function loadExamS() {
+    try {
+      const { examCfg } = await import('./exams.js');
+      const c = examCfg(await store.getExamCfg().catch(() => null));
+      FEAT.exam = { on: carVisible(c, me.id, me.classId), cfg: c };
+      if (FEAT.exam.on) exSub((await store.listMyExams(me.id).catch(() => [])) || []);
+      paintFeat();
+    } catch (e) { console.warn('exam', e); }
+  }
+  function exSub(L) {
+    const x = L.filter((y) => y.status !== 'cancel').sort((a, b) => (b.at || '').localeCompare(a.at || ''))[0];
+    const exp = x?.status === 'ok' && x.until && Date.now() > Date.parse(x.until);
+    FEAT.exam.sub = !x || exp ? 'اختبار جزء أو سورة' : x.status === 'req' ? '⏳ بانتظار المعلم' : x.status === 'ok' ? '✅ قُبل، ابدأ الآن' : x.status === 'run' ? '▶ أكمل اختبارك' : x.status === 'done' ? '📝 بانتظار الاعتماد' : x.status === 'graded' ? `آخر نتيجة ${ar(x.total)}/١٠٠` : 'اختبار جزء أو سورة';
+  }
+  async function exCtx(extra = {}) {
+    const [EXU, cc] = await Promise.all([import('./examui.js'), loadCertCfg().catch(() => null)]);
+    const ctx = {
+      me, cfg: FEAT.exam.cfg, app, toast, confirmBox, openModal, closeModal, mountRecite, confetti,
+      reciter: pref.get('reciter', RECITERS[0].id), signer: cc?.head?.name ? `${cc.head.name}، ${cc.head.role || ''}` : '',
+      recordProgress: (x) => recordProgress(x), logAct,
+      onList: (L) => { exSub(L); paintFeat(); },
+      onChange: () => loadExamS(),
+      ...extra,
+    };
+    ctx.enter = () => { exView = 1; window.scrollTo({ top: 0 }); };
+    ctx.onBack = () => { exView = null; draw(); };
+    return { EXU, ctx };
+  }
+  async function openExam(pick = null) {
+    if (!FEAT.exam?.on) return;
+    try { const { EXU, ctx } = await exCtx({ pick }); EXU.openExams(ctx); } catch (e) { toast('تعذّر فتح الاختبار: ' + e.message); }
+  }
   let mhComp = null;
   /** دقائق التلاوة الفعلية في المحراب: همّة كدقائق التدريب (لا تحتاج تعرّف الكلام) */
   function earnMihrab(sec) {
@@ -3551,6 +3601,7 @@ function viewTeacher(app) {
     }).catch((e) => console.warn('challenges', e));
     store.listSeasons().then((L) => { D.seasons = L; schedulePublish(); if (tab === 'comp') drawBody(); }).catch((e) => console.warn('seasons', e));
     loadGoalsT();
+    loadExamsT();
     store.listKhatmas().then((L) => { D.khatmas = L; schedulePublish(); if (tab === 'comp') drawBody(); }).catch((e) => console.warn('khatmas', e));
     loadHeroesT();
     loadIqraT();
@@ -3668,6 +3719,7 @@ function viewTeacher(app) {
       ['o', '🎮 العب وتعلّم', mine(D.play && D.playMod ? D.playMod.playBonus(D.play, D.playCfg) : [])],
       ['o', '🎙️ صوت الأسبوع', (D.voices || []).filter((v) => v.pn === pn && v.pts).map((v) => ({ pn, bonus: v.pts, createdAt: v.at }))],
       ['o', '🎯 الأهداف الشخصية', goalBonus().filter((x) => x.pn === pn)],
+      ['o', '🎓 اختبارات الحفظ', examBonus().filter((x) => x.pn === pn)],
       ['o', '🎁 منح المعلم', (D.grants || []).filter((g) => g.pn === pn && g.pts).map((g) => ({ pn, bonus: g.pts, createdAt: g.at }))],
     ];
     groups.forEach(([cat, src, L]) => { L.forEach((x) => add(x.createdAt, cat, src, x.bonus)); seas(L, cat); });
@@ -3757,6 +3809,7 @@ function viewTeacher(app) {
       car: ['مراجعة صوتية، وصوت «أعِد»'],
       mihrab: ['يسمع الطالب صوته بصدى المسجد'],
       files: ['ارفع ملفاً يحمّله الطلاب'],
+      exams: [(() => { const n = (D.exams || []).filter((x) => x.status === 'req').length, w = (D.exams || []).filter((x) => x.status === 'done').length; return n || w ? [n && `${ar(n)} طلب اختبار`, w && `${ar(w)} نتيجة للاعتماد`].filter(Boolean).join('، ') : 'اختبار الحفظ: جزء أو سورة'; })(), (D.exams || []).filter((x) => x.status === 'req' || x.status === 'done').length, 'r'],
       goals: ['أهداف الطلاب ورفيق الحفظ', (D.goals || []).filter((g) => g.status === 'done' && g.flag).length, 'r'],
       iqra: [badgeVal.iqra ? `${badgeVal.iqra} بانتظار مراجعتك` : 'خطة الضعاف في القراءة', badgeVal.iqra ? 1 : 0, 'r'],
       play: ['دروس المنهج على شكل ألعاب', 0, ''],
@@ -3853,7 +3906,7 @@ function viewTeacher(app) {
       }
     }
     if (tab !== 'home') { const h = $('#tHero', app); if (h) h.innerHTML = ''; }
-    ({ home: drawHome, subs: drawSubs, watch: drawWatch, tasks: drawTasks, people: drawPeople, ann: drawAnn, errors: drawErrors, honor: drawHonorT, comp: drawCompT, shop: drawShopTab, qasr: drawQasrTab, waqf: drawWaqfTab, car: drawCarTab, mihrab: drawMihrabTab, goals: drawGoalsTab, files: drawFilesTab, iqra: drawIqraT, play: drawPlayT, fb: drawFb, reports: drawReports, settings: drawSettings })[tab](body);
+    ({ home: drawHome, subs: drawSubs, watch: drawWatch, tasks: drawTasks, people: drawPeople, ann: drawAnn, errors: drawErrors, honor: drawHonorT, comp: drawCompT, shop: drawShopTab, qasr: drawQasrTab, waqf: drawWaqfTab, car: drawCarTab, mihrab: drawMihrabTab, goals: drawGoalsTab, exams: drawExamsTab, files: drawFilesTab, iqra: drawIqraT, play: drawPlayT, fb: drawFb, reports: drawReports, settings: drawSettings })[tab](body);
     sectionize(body);
   }
 
@@ -5591,7 +5644,7 @@ function viewTeacher(app) {
   let lastBoardJson = null, boardTimer = null, lastBoard = null;
   // التسليمات + نقاط التحديات الودّية المحسومة
   const boardSubs = () => {
-    const base = D.subs.concat(voiceBonus(), goalBonus(), D.himma?.length ? himmaBonus(D.himma) : [], D.challenges?.length ? chBonus(D.challenges) : [], D.khatmas?.length ? khBonus(D.khatmas) : [], D.tourneys?.length ? heroBonus(D.tourneys, D.hMatches || {}) : [], D.iqra ? iqraBonus(D.iqra, D.iqraCfg?.pts ?? IQ_DEFAULT.pts, D.iqraCfg?.dayPts ?? IQ_DEFAULT.dayPts) : [], D.play && D.playMod ? D.playMod.playBonus(D.play, D.playCfg) : []);
+    const base = D.subs.concat(voiceBonus(), goalBonus(), examBonus(), D.himma?.length ? himmaBonus(D.himma) : [], D.challenges?.length ? chBonus(D.challenges) : [], D.khatmas?.length ? khBonus(D.khatmas) : [], D.tourneys?.length ? heroBonus(D.tourneys, D.hMatches || {}) : [], D.iqra ? iqraBonus(D.iqra, D.iqraCfg?.pts ?? IQ_DEFAULT.pts, D.iqraCfg?.dayPts ?? IQ_DEFAULT.dayPts) : [], D.play && D.playMod ? D.playMod.playBonus(D.play, D.playCfg) : []);
     return D.seasons?.length ? base.concat(seasonExtra(base, D.seasons)) : base; // مضاعف نقاط المواسم
   };
   /** نشر اللوحة: لا يؤجّل نشراً أقرب مُجدولاً (حتى لا تتأخر الدرجات بتتابع التحديثات) */
@@ -5872,6 +5925,36 @@ function viewTeacher(app) {
     body.innerHTML = '<div class="card stack car-adm" style="gap:10px;margin-bottom:16px" id="goT"><div class="loading">…</div></div><div class="card stack car-adm" style="gap:10px;margin-bottom:16px" id="buT"></div>';
     if (!GMT) await loadGoalsT();
     drawGoalsT($('#goT', body)); drawBuddyT($('#buT', body));
+  }
+  /* 🎓 اختبرني */
+  let EXC = null, EXU = null;
+  const examBonus = () => (D.exams || []).filter((x) => x.status === 'graded' && x.paidP).map((x) => ({ pn: x.pn, bonus: x.paidP, createdAt: x.gradedAt }));
+  const exBadge = () => setBadge('exams', (D.exams || []).filter((x) => x.status === 'req' || x.status === 'done').length);
+  async function loadExamsT() {
+    try {
+      const [{ examCfg }, U, L, c] = await Promise.all([import('./exams.js'), import('./examui.js'), store.listExams().catch(() => []), store.getExamCfg().catch(() => null)]);
+      EXU = U; EXC = examCfg(c); D.exams = L || [];
+      // الاعتماد الآلي إن اختاره المعلم
+      if (EXC.autoOk) for (const x of D.exams.filter((y) => y.status === 'done' && y.auto != null)) await EXU.approve(x, {}, exT(null)).catch((e) => console.warn('exam auto', e));
+      exBadge();
+    } catch (e) { console.warn('examsT', e); D.exams = D.exams || []; }
+    schedulePublish();
+  }
+  function exT(body) {
+    return {
+      D, cfg: EXC, toast, confirmBox, openModal, closeModal, visChips, wireVis,
+      saveCfg: async (c) => { try { await store.setExamCfg({ mode: c.mode, pns: c.pns, classes: c.classes, pass: c.pass, validH: c.validH, gapDays: c.gapDays, hintPen: c.hintPen, hintMax: c.hintMax, qMin: c.qMin, autoOk: !!c.autoOk, rw: c.rw, exBonus: c.exBonus }); toast('حُفظ ✓'); } catch (e) { toast('تعذّر الحفظ: ' + (e.code || e.message)); } if (body) drawExamsTab(body); },
+      notify: async (pn, title, text, tag) => { try { const nid = await store.addStudentNotif(pn, { type: 'exam', title, body: text, link: './#/student', tag }); if (nid) sendPush(nid, pn).catch(() => {}); } catch (e) { console.warn('exam notif', e); } },
+      grant: (pn, n) => store.grantCoins(pn, n), badge: (pn, b) => store.addBadges({ [pn]: b }),
+      publish: () => { exBadge(); schedulePublish(); }, redraw: () => { exBadge(); if (body?.isConnected) drawExamsTab(body); },
+      mapOf: (pn) => mapFromSubs((D.subs || []).filter((x) => x.pn === pn)),
+    };
+  }
+  async function drawExamsTab(body) {
+    body.innerHTML = '<div id="exT"><div class="loading">…</div></div>';
+    if (!EXU) await loadExamsT();
+    if (!EXU) { body.innerHTML = '<div class="notice">تعذّر التحميل.</div>'; return; }
+    EXU.drawExamsT($('#exT', body), exT(body));
   }
   const visChips = (c, key) => `<b class="small">من يرى هذه الميزة؟</b><div class="chips">${[['all', '👥 الجميع'], ['pns', '🎯 طلاب معيّنون'], ['classes', '🏫 صفوف'], ['none', '🚫 لا أحد']].map(([k, t]) => `<button type="button" data-${key}="${k}" class="${c.mode === k ? 'on' : ''}">${t}</button>`).join('')}</div>
     ${c.mode === 'pns' ? `<div class="row" style="gap:6px;flex-wrap:wrap">${c.pns.slice(0, 12).map((p) => `<span class="pill">${esc(D.students.find((x) => x.id === p)?.name || p)}</span>`).join('')}${c.pns.length > 12 ? `<span class="pill mute">+ ${ar(c.pns.length - 12)}</span>` : ''}<button class="btn sm" type="button" data-${key}pk="1">${c.pns.length ? '✏️ تعديل الطلاب' : '➕ اختر الطلاب'}</button></div>` : ''}
