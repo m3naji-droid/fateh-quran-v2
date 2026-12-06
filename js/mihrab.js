@@ -27,7 +27,8 @@ export function mountMihrab(ctx) {
   document.body.appendChild(ov); document.documentElement.classList.add('car-on');
   const P = { rv: 'mosque', wet: 0.4, vol: 0.85, hp: false, ns: true, ...loadP() };
   let diag = {}, ac = null, stream = null, ch = null, vol = null, an = null, raf = 0, t0 = 0, voiced = 0, lastT = 0, rec = null, recT0 = 0, recTimer = 0, takes = [], dead = false, lock = null, playing = null, credited = 0;
-  const fx = () => ({ ...SFX.PRESETS[P.rv === 'room' ? 'natural' : P.rv === 'hall' ? 'hall' : P.rv === 'dome' ? 'dome' : 'mosque'].fx, rv: P.rv, wet: P.wet, nr: 0.35 });
+  // التسجيل نُقّي من المتصفح، فلا بوابة ضجيج عند تشغيله (كانت تقطّعه)
+  const fx = () => ({ ...SFX.PRESETS[P.rv === 'room' ? 'natural' : P.rv === 'hall' ? 'hall' : P.rv === 'dome' ? 'dome' : 'mosque'].fx, rv: P.rv, wet: P.wet, nr: 0 });
   const $ = (q) => ov.querySelector(q);
 
   function setup() {
@@ -110,12 +111,12 @@ export function mountMihrab(ctx) {
 
   function startRec() {
     try {
-      const dst = ac.createMediaStreamDestination(); ch.dry.connect(dst);
+      const dst = ac.createMediaStreamDestination(); ch.rec.connect(dst);
       const mt = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || '';
       const r = new MediaRecorder(dst.stream, mt ? { mimeType: mt, audioBitsPerSecond: 48000 } : undefined), parts = [];
       r.ondataavailable = (e) => e.data?.size && parts.push(e.data);
       r.onstop = async () => {
-        try { ch.dry.disconnect(dst); } catch {}
+        try { ch.rec.disconnect(dst); } catch {}
         const dur = (performance.now() - recT0) / 1000;
         if (dur < 3) { ctx.toast?.('التسجيل قصير جداً.'); return; }
         const t = { id: 't' + Date.now().toString(36), pn: me.id, at: new Date().toISOString(), dur: Math.round(dur), fx: fx(), blob: new Blob(parts, { type: r.mimeType || 'audio/webm' }) };
@@ -145,7 +146,7 @@ export function mountMihrab(ctx) {
       if (playing?.b === b && !playing.p.paused) { playing.p.pause(); b.textContent = '▶'; return; }
       playing?.p.dispose(); if (playing?.b) playing.b.textContent = '▶';
       if (ch && vol) vol.gain.setTargetAtTime(0, ac.currentTime, 0.02); // لا يختلط صوتك المباشر بالتسجيل
-      const p = SFX.player(t.blob, t.fx); playing = { p, b };
+      const p = SFX.player(t.blob, { ...t.fx, nr: 0 }); playing = { p, b };
       p.onended = () => { b.textContent = '▶'; if (ch && vol) vol.gain.setTargetAtTime(P.vol, ac.currentTime, 0.05); };
       b.textContent = '⏸'; try { await p.play(); } catch (e) { b.textContent = '▶'; ctx.toast?.('تعذّر التشغيل'); }
     }));
@@ -164,7 +165,7 @@ export function mountMihrab(ctx) {
     box.querySelector('#mhSend').onclick = async (e) => {
       const su = +box.querySelector('#mhSu').value || 0, b = e.currentTarget;
       b.disabled = true; b.textContent = '…';
-      try { await ctx.nominate(t.blob, { take: t.id, dur: t.dur, fx: t.fx, surah: su }); box.remove(); ctx.toast?.('وصل ترشيحك لمعلمك 🎙️'); paintTakes(); }
+      try { await ctx.nominate(t.blob, { take: t.id, dur: t.dur, fx: { ...t.fx, nr: 0 }, surah: su }); box.remove(); ctx.toast?.('وصل ترشيحك لمعلمك 🎙️'); paintTakes(); }
       catch (x) { b.disabled = false; b.textContent = '📤 أرسل'; ctx.toast?.('تعذّر الإرسال: ' + (x.code || x.message)); }
     };
   }

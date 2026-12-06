@@ -80,7 +80,11 @@ export async function chain(ac, fx, { live = false } = {}) {
   const dry = ac.createGain(), conv = ac.createConvolver(), wet = ac.createGain(), bus = ac.createGain(), lim = ac.createDynamicsCompressor(), out = ac.createGain();
   lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
   out.gain.value = live ? 0.9 : 1;
+  // مخرج التسجيل: الصوت المحسَّن بلا صدى، بمحدِّد خاص حتى لا يتشقق التسجيل
+  const recLim = ac.createDynamicsCompressor(), rec = ac.createGain();
+  recLim.threshold.value = -3; recLim.knee.value = 0; recLim.ratio.value = 20; recLim.attack.value = 0.002; recLim.release.value = 0.12; rec.gain.value = 0.9;
   input.connect(gate).connect(hp).connect(lp).connect(warm).connect(clear).connect(air).connect(comp).connect(make);
+  make.connect(recLim).connect(rec);
   make.connect(dry).connect(bus); make.connect(conv).connect(wet).connect(bus); bus.connect(lim).connect(out);
   let cur = null;
   function set(f) {
@@ -92,14 +96,14 @@ export async function chain(ac, fx, { live = false } = {}) {
     clear.gain.setValueAtTime(Math.max(0, f.tone) * 5, t);
     air.gain.setValueAtTime(Math.max(0, f.tone) * 2.5 - Math.max(0, -f.tone) * 2, t);
     if (live) { comp.threshold.setValueAtTime(-22, t); comp.ratio.setValueAtTime(2.5, t); comp.knee.setValueAtTime(12, t); comp.attack.setValueAtTime(0.01, t); comp.release.setValueAtTime(0.25, t); make.gain.setValueAtTime(1.15, t); }
-    else { comp.threshold.setValueAtTime(-10 - f.norm * 22, t); comp.ratio.setValueAtTime(1 + f.norm * 5, t); comp.knee.setValueAtTime(18, t); comp.attack.setValueAtTime(0.006, t); comp.release.setValueAtTime(0.22, t); make.gain.setValueAtTime(1 + f.norm * 1.4, t); }
+    else { comp.threshold.setValueAtTime(-12 - f.norm * 14, t); comp.ratio.setValueAtTime(1 + f.norm * 2.5, t); comp.knee.setValueAtTime(18, t); comp.attack.setValueAtTime(0.01, t); comp.release.setValueAtTime(0.25, t); make.gain.setValueAtTime(1 + f.norm * 0.45, t); }
     if (!cur || cur.rv !== f.rv) { const ir = impulse(ac, f.rv); if (ir) conv.buffer = ir; }
     const w = f.rv === 'none' ? 0 : f.wet;
     dry.gain.setTargetAtTime(1 - w * 0.3, t, 0.03); wet.gain.setTargetAtTime(w * (live ? 0.85 : 1), t, 0.03);
     cur = f;
   }
   set(fx);
-  return { input, out, dry: make, set, dispose: () => { try { input.disconnect(); out.disconnect(); make.disconnect(); bus.disconnect(); } catch {} } };
+  return { input, out, dry: make, rec, set, dispose: () => { try { input.disconnect(); out.disconnect(); make.disconnect(); bus.disconnect(); rec.disconnect(); } catch {} } };
 }
 
 /** يقص السكوت من الطرفين ويوحّد أعلى مستوى للصوت */
@@ -110,7 +114,8 @@ function prep(buf, f) {
   const quiet = (a) => { let m = 0; for (let i = a; i < a + w && i < n; i++) m = Math.max(m, Math.abs(d0[i])); return m < th; };
   let a = 0, b = n; while (a < n - w && quiet(a)) a += w; while (b > a + w && quiet(b - w)) b -= w;
   a = Math.max(0, a - Math.floor(sr * 0.1)); b = Math.min(n, b + Math.floor(sr * 0.25));
-  const out = ac.createBuffer(ch, b - a, sr), g = f.norm && pk ? Math.min(6, 0.9 / pk) : 1;
+  // توحيد إلى -٦ ديسيبل تقريباً، ورفع ٤ أضعاف على الأكثر (أكثر من ذلك يرفع الضجيج)
+  const out = ac.createBuffer(ch, b - a, sr), g = f.norm && pk ? Math.min(4, 0.5 / pk) : 1;
   for (let c = 0; c < ch; c++) { const s = buf.getChannelData(c).subarray(a, b), o = out.getChannelData(c); for (let i = 0; i < s.length; i++) o[i] = s[i] * g; }
   return out;
 }
