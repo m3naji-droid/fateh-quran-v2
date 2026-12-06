@@ -6,6 +6,14 @@
 import { autoGrade } from './grading.js';
 
 const TOP = 5;
+/* 🥊 من أمامك ومن خلفك: كيف يظهر اسم الزميل (يختاره المعلم) */
+let NB = { names: 'two' };
+export const setNbCfg = (c) => { NB = { ...NB, ...(c || {}) }; };
+export function nbName(n) {
+  const w = String(n || '').trim().split(/\s+/);
+  return NB.names === 'anon' ? 'زميلك' : NB.names === 'first' ? w[0] : w.slice(0, 2).join(' ');
+}
+const nb = (x, r) => (x ? { n: nbName(x.name), p: x.points, r } : null);
 /** داخل الفترة [from, to) بالتاريخ الفعلي (لا بمقارنة النصوص، لاختلاف صيغ المناطق الزمنية) */
 const inPer = (x, per) => { const t = Date.parse(x.createdAt || ''); return t >= Date.parse(per.from) && (!per.to || t < Date.parse(per.to)); };
 const round1 = (v) => Math.round(v * 10) / 10;
@@ -84,6 +92,8 @@ export function computeBoard(subs, students, classes, now = new Date(), per = nu
         cls: s.points > 0 ? ci + 1 : null, clsOf: cls.length,
         toClassTop: ci + 1 > TOP || s.points === 0 ? round1(Math.max(0.1, fifthClass - s.points + 0.1)) : 0,
         toStageTop: i + 1 > TOP || s.points === 0 ? round1(Math.max(0.1, fifthStage - s.points + 0.1)) : 0,
+        // الزميل الذي أمامك والذي خلفك في الصف وفي المرحلة (بنقاطه، فيُحسب الفارق في الجوال بنقاطك اللحظية)
+        ...(s.points > 0 ? { up: nb(cls[ci - 1], ci), dn: nb(cls[ci + 1], ci + 2), sUp: nb(list[i - 1], i), sDn: nb(list[i + 1], i + 2) } : {}),
       };
     });
   };
@@ -143,6 +153,28 @@ function podium(items, me) {
     ${rankBadge(i + 1)}<b>${esc(items[i].name)}</b><small>${esc(items[i].className)}</small><div class="step"><span>${ar(items[i].points)}</span></div></div>`).join('')}</div>`;
 }
 
+/** ما تعنيه النقاط عملياً */
+function deed(g) {
+  const n = Math.ceil(g / 10);
+  return n <= 1 ? 'واجب واحد ممتاز تقريباً' : n === 2 ? 'واجبان ممتازان تقريباً' : n <= 10 ? `${ar(n)} واجبات ممتازة تقريباً` : `${ar(n)} واجباً ممتازاً تقريباً`;
+}
+/** مربعا «من أمامك» و«من خلفك» */
+function nbBox(me, up, dn, where) {
+  const pts = me.points || 0, r1 = (v) => Math.round(v * 10) / 10;
+  const a = up ? r1(up.p - pts + 0.1) : null, b = dn ? r1(pts - dn.p + 0.1) : null;
+  return `<div class="nb-g">
+    <div class="nb-b up">${up ? `<span>⬆️ من أمامك (${ORD[up.r] || ar(up.r)})</span><b class="nb-n">${esc(up.n)}</b>${a > 0 ? `<b class="nb-v">${ar(a)} <small>نقطة</small></b><small>تحتاجها لتسبقه، أي ${deed(a)}</small>` : '<b class="nb-v">🎉 سبقته الآن</b><small>يتأكد ترتيبك عند تحديث اللوحة</small>'}`
+      : `<span>⬆️ من أمامك</span><b class="nb-n">لا أحد، أنت الأول ${where}! 👑</b>`}</div>
+    <div class="nb-b dn">${dn ? `<span>⬇️ من خلفك (${ORD[dn.r] || ar(dn.r)})</span><b class="nb-n">${esc(dn.n)}</b><b class="nb-v">${ar(Math.max(0.1, b))} <small>نقطة</small></b><small>${b <= 2 ? '🔥 يحتاجها ليسبقك، والمنافسة حامية!' : 'يحتاجها ليسبقك، فحافظ على تقدمك'}</small>`
+      : `<span>⬇️ من خلفك</span><b class="nb-n">لا أحد خلفك ${where}</b>`}</div></div>`;
+}
+function nbHtml(m) {
+  if (!m?.points || (!m.up && !m.dn && !m.sUp && !m.sDn)) return '';
+  return `<div class="nb"><input type="radio" name="nbS" id="nbC" value="c" checked><input type="radio" name="nbS" id="nbSt" value="s">
+    <div class="nb-tabs"><label for="nbC">في صفي</label><label for="nbSt">في المرحلة</label></div>
+    <div class="nb-c">${nbBox(m, m.up, m.dn, 'في صفك')}</div><div class="nb-s">${nbBox(m, m.sUp, m.sDn, 'في المرحلة')}</div></div>`;
+}
+
 /**
  * يرسم لوحة الشرف.
  * opts: { me: id الطالب، myClass، myRank: {points, cls, clsOf, stage, stageOf, toClassTop, toStageTop}، classId: صف العرض في «قارئ الصف»، classes }
@@ -159,13 +191,14 @@ export function boardHtml(p, opts = {}) {
       : myRank.cls === 1 ? `<div class="lb-title">${rankBadge(1)}<b>أنت قارئ صفك! حافظ على مكانك وارتقِ نحو مشيخة المرحلة.</b></div>` : ''}
     <div class="lb-me-grid">
       <div><span>نقاطك</span><b>${ar(myRank.points)}</b></div>
-      <div><span>ترتيبك في صفك</span><b>${myRank.cls ? `${ar(myRank.cls)} <small>من ${ar(myRank.clsOf)}</small>` : '—'}</b></div>
+      <div><span>ترتيبك في صفك</span><b>${myRank.cls ? `${ar(myRank.cls)} <small>من ${ar(myRank.clsOf)}</small>${myRank.dCls ? ` <small class="${myRank.dCls > 0 ? 'nb-upd' : 'nb-dnd'}" title="مقارنة بالأمس">${myRank.dCls > 0 ? '↑' : '↓'}${ar(Math.abs(myRank.dCls))}</small>` : ''}` : '—'}</b></div>
       <div><span>ترتيبك في المرحلة</span><b>${myRank.stage ? `${ar(myRank.stage)} <small>من ${ar(myRank.stageOf)}</small>` : '—'}</b></div>
     </div>
     <p class="small" style="margin:0">${!myRank.points ? 'سلّم أول واجب لتدخل المنافسة، فكل درجة تُحسب لك ولصفك.'
       : myRank.toClassTop ? `تحتاج <b>${ar(myRank.toClassTop)}</b> نقطة لتدخل الخمسة الأوائل في صفك. أتقن واجبك القادم وستصل بإذن الله.`
       : myRank.toStageTop ? `أنت من الخمسة الأوائل في صفك! وتحتاج <b>${ar(myRank.toStageTop)}</b> نقطة لتدخل الخمسة الأوائل في المرحلة كلها.`
       : 'أنت من الخمسة الأوائل في المرحلة كلها. بارك الله فيك، ثبّتك الله على القرآن.'}</p>
+    ${nbHtml(myRank)}
   </div>` : ''}
 
   <section class="card lb-card">

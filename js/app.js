@@ -107,7 +107,7 @@ async function playAnnVoice(b, aid) {
   b.disabled = false;
 }
 const looksMap = (d) => { const m = {}; Object.values(d || {}).forEach((v) => { if (v && v.pn) m[v.pn] = v; }); return m; };
-import { computeBoard, boardHtml, rankBadge, computeMonth, computeRange, monthTitle, monthWins, subScore } from './leaderboard.js';
+import { setNbCfg, computeBoard, boardHtml, rankBadge, computeMonth, computeRange, monthTitle, monthWins, subScore } from './leaderboard.js';
 import { visibleTo as qasrVisible } from './qasr.js';
 import { carVisible } from './car.js';
 import * as SFX from './sfx.js';
@@ -121,6 +121,7 @@ import { aiEnabled, analyze as aiAnalyze, describe as aiDescribe, AI_NOTICE, hea
 /* ================= أدوات عامة ================= */
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const ORD_AR = ['', 'الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر'];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pref = {
   get(k, d) { try { const v = localStorage.getItem('fp_pref_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -2722,6 +2723,21 @@ function viewStudent(app) {
    * (في قائمة صفه، والمرحلة، وتحدي الصفوف). لا يُكتب شيء في قاعدة البيانات؛ والترتيب الرسمي للجميع
    * يصل حين ينشر المعلم اللوحة. أي خطأ هنا يعيد اللوحة المنشورة كما هي.
    */
+  /** ↑↓ تغيّر ترتيبك في صفك منذ الأمس، و🎉 احتفال حين تتجاوز زميلاً */
+  function rankMemo(r, ym) {
+    if (!r?.cls) return;
+    const k = 'lbMemo_' + me.id, d = riyadhDay();
+    let m = pref.get(k, null);
+    if (!m || m.ym !== ym) m = { ym, d, base: r.cls, cls: r.cls, seen: r.cls };
+    if (m.d !== d) { m.base = m.cls; m.d = d; }
+    m.cls = r.cls; r.dCls = m.base - r.cls;
+    if (r.cls < m.seen) {
+      const n = m.seen - r.cls, who = r.dn?.n;
+      setTimeout(() => { confetti(); toast(n === 1 && who ? `🎉 تجاوزت ${who} وصرت ${ORD_AR[r.cls] || 'رقم ' + ar(r.cls)} في صفك!` : `🎉 تقدمت ${n === 2 ? 'مركزين' : n <= 10 ? ar(n) + ' مراكز' : ar(n) + ' مركزاً'} وصرت ${ORD_AR[r.cls] || 'رقم ' + ar(r.cls)} في صفك!`); }, 300);
+    }
+    m.seen = r.cls;
+    pref.set(k, m);
+  }
   function boardWithMine(board, myRank, pend) {
     if (!board || !(pend > 0)) return { board, myRank };
     try {
@@ -2845,6 +2861,7 @@ function viewStudent(app) {
       $('#hbLive', body).innerHTML = `<div class="hb-live"><span class="on-dot"></span><div><b>نقاطك الآن: ${fmt10(Math.round(pts * 10) / 10)}</b>${(() => { const q = boardWithMine(board, myRank, pend).myRank?.month; return `${q?.cls ? ` · ترتيبك في صفك ${ar(q.cls)}` : ''}${q?.stage ? ` · وعلى المرحلة ${ar(q.stage)}` : ''}`; })()}
         <small class="muted">${pend > 0 ? `منها <b dir="ltr">+${arDec(pend)}</b> من تدريبك ولعبك الأخير، وقد أُضيفت إلى ترتيبك في اللوحة.` : `اللوحة محدّثة${at ? ` · آخر تحديث ${esc(timeAgo(board.at))}` : ''}، وتتحدّث هنا تلقائياً.`}</small></div></div>`;
       const L = boardWithMine(board, myRank, pend);
+      rankMemo(L.myRank?.month, board?.month?.ym || '');
       if (isGuest()) { $('#hbLive', body).innerHTML = ''; $('#hbB', body).innerHTML = '<p class="small muted" style="margin:4px 0 10px">🧳 أنت ضيف: تشارك في التحديات وقوائم الهمة والتحديات، ولوحة الشرف لطلاب الصفوف فقط.</p>'; }
       else mountBoard($('#hbB', body), L.board, { me: me.id, myClass: me.classId, myRank: L.myRank, classes: data.classes });
       const LL = listsWithMine(board?.lists, myRank?.lists, myHim);
@@ -5663,6 +5680,27 @@ function viewTeacher(app) {
     if (hb) mountBoard(hb, { ...lastBoard, at: null }, { classes: D.classes, pickClass: true });
     if (ls) { const L = computeLists(D.challenges || [], D.himma || [], D.students, new Date(), roundPer()); mountLists(ls, L.lists, { classes: D.classes, onExport: (k, st) => exportList(L.lists, k, st) }); }
   }
+  /* 🥊 من أمامك ومن خلفك: إعداد المعلم، وإشعار «اقترب منك» */
+  const RK_DEFAULT = { names: 'two', near: 2, push: true };
+  let RKC = null;
+  store.getRankCfg().then((c) => { RKC = { ...RK_DEFAULT, ...(c || {}) }; setNbCfg(RKC); lastBoardJson = ''; schedulePublish(); }).catch(() => { RKC = { ...RK_DEFAULT }; });
+  /** مرة في اليوم على الأكثر لكل طالب: من خلفه في صفه اقترب منه (الفارق نقطتان أو أقل) */
+  async function closeAlerts(ranks) {
+    if (!RKC?.push || store.mode === 'local') return;
+    const d = riyadhDay(), sent = pref.get('closeSent', {}), names = Object.fromEntries(D.students.map((x) => [x.id, x.name]));
+    for (const [pn, r] of Object.entries(ranks)) {
+      const m = r.month, dn = m?.dn;
+      if (!m?.points || !dn || !(dn.p > 0) || sent[pn] === d) continue;
+      const gap = Math.round((m.points - dn.p + 0.1) * 10) / 10;
+      if (gap > RKC.near) continue;
+      sent[pn] = d;
+      try {
+        const nid = await store.addStudentNotifId(pn, 'close_' + d, { type: 'rank', title: `🔥 ${dn.n} اقترب منك!`, body: `بقي له ${ar(Math.max(0.1, gap))} نقطة فقط ليسبقك في صفك. تدرّب اليوم لتحافظ على مركزك ${ORD_AR[m.cls] || ar(m.cls)}.`, link: './#/student', tag: 'close-' + pn });
+        if (nid) sendPush(nid, pn).catch(() => {});
+      } catch (e) { console.warn('close alert', names[pn], e); }
+    }
+    pref.set('closeSent', Object.fromEntries(Object.entries(sent).filter(([, v]) => v === d)));
+  }
   async function publishBoard() {
     if (!D.students.length) return;
     // لا ننشر قبل أن تكتمل مصادر النقاط (حتى لا تنزل اللوحة لحظةً ثم تعود)
@@ -5708,6 +5746,7 @@ function viewTeacher(app) {
       await store.setBoard({ ...board, at: new Date().toISOString() });
       await store.saveRanks(ranks, D.students);
       lastBoardJson = json;
+      closeAlerts(ranks);
     } catch (e) { console.warn('board publish', e); }
   }
   /** تصدير قائمة «المتحدي الأكبر» أو «صاحب الهمة العالية» كاملة (لا أفضل ١٠ فقط) */
@@ -5731,6 +5770,19 @@ function viewTeacher(app) {
     const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] }; XLSX.utils.book_append_sheet(wb, ws, kind === 'ch' ? 'المتحدي الأكبر' : 'الهمة العالية');
     XLSX.writeFile(wb, `${kind === 'ch' ? 'المتحدي-الأكبر' : 'الهمة-العالية'}-${per || 'الكل'}.xlsx`);
   }
+  function drawNbCard(h) {
+    if (!h) return;
+    const c = RKC || { ...RK_DEFAULT };
+    h.innerHTML = `<h3 style="margin:0">🥊 من أمامك ومن خلفك</h3>
+      <p class="small muted" style="margin:0">يرى الطالب في لوحة الشرف الزميل الذي أمامه وكم نقطة يحتاج ليسبقه، والذي خلفه وكم يحتاج ليسبقه، في صفه وفي المرحلة، مع سهم تغيّر ترتيبه منذ الأمس واحتفال حين يتجاوز زميلاً.</p>
+      <b class="small">كيف يظهر اسم الزميل؟</b>
+      <div class="chips">${[['two', 'الاسم الأول والثاني'], ['first', 'الاسم الأول فقط'], ['anon', '«زميلك» بلا اسم']].map(([k, t]) => `<button type="button" data-nbn="${k}" class="${c.names === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+      <label class="row small" style="gap:6px"><input type="checkbox" id="nbPush" ${c.push ? 'checked' : ''}> إشعار «🔥 اقترب منك» إذا صار من خلفه على بُعد <input type="number" id="nbNear" min="0.5" max="10" step="0.5" value="${c.near}" style="width:64px"> نقطة أو أقل (مرة في اليوم على الأكثر)</label>`;
+    const save = async () => { try { await store.setRankCfg({ names: c.names, near: c.near, push: !!c.push }); RKC = c; setNbCfg(c); lastBoardJson = ''; schedulePublish(300); toast('حُفظ ✓'); } catch (e) { toast('تعذّر: ' + (e.code || e.message)); } drawNbCard(h); };
+    $$('[data-nbn]', h).forEach((b) => (b.onclick = () => { c.names = b.dataset.nbn; save(); }));
+    $('#nbPush', h).onchange = (e) => { c.push = e.target.checked; save(); };
+    $('#nbNear', h).onchange = (e) => { c.near = Math.max(0.5, Math.min(10, +e.target.value || 2)); save(); };
+  }
   function drawHonorT(body) {
     const { board } = computeBoard(boardSubs(), bStudents(), bClasses(), new Date(), roundPer());
     const months = [...new Set(D.subs.map((x) => (x.createdAt || '').slice(0, 7)).filter(Boolean))].sort().reverse();
@@ -5740,6 +5792,7 @@ function viewTeacher(app) {
       <div class="card stack" style="gap:10px;margin-bottom:16px"><h3>🗡️ التحدي الأكبر</h3><p class="small muted" style="margin:0">قائمتا «المتحدي الأكبر» و«صاحب الهمة العالية».</p><div id="lsT" class="lists-wrap"></div></div>
       <div class="card cr-launch" style="margin-bottom:16px"><div><h3 style="margin:0">📺 وضع عرض الفصل</h3><span class="small muted">لوحة الشرف بحركة احتفالية، وتحدي الصفوف، وآية اليوم، وأبطال الأسبوع على البروجكتر. تتبدل كل ١٥ ثانية، وتتنقل بالأسهم.</span></div>
         <div class="row"><select id="crScope" aria-label="لمن العرض؟"><option value="stage">المرحلة كلها (شيخ المرحلة)</option>${D.classes.map((c) => `<option value="${esc(c.id)}">${esc(c.name)} (قارئ الصف)</option>`).join('')}</select><button class="btn primary" type="button" id="crGo">▶ ابدأ العرض</button></div></div>
+      <div class="card stack car-adm" style="gap:10px;margin-bottom:16px" id="nbCard"></div>
       <div class="card stack" style="gap:10px;margin-bottom:16px" id="przCard"></div>
       <div class="card stack" style="gap:10px;margin-bottom:16px" id="cordCard"></div>
       <div class="card stack month-card" style="gap:10px;margin-bottom:16px">
@@ -5749,6 +5802,7 @@ function viewTeacher(app) {
         <div class="row">${months.length ? `<select id="mPick" style="max-width:220px">${months.map((m) => `<option value="${m}">${esc(monthLabel(m))}${m === cur ? ' (الشهر الحالي)' : ''}</option>`).join('')}</select><button class="btn primary" type="button" id="mGo">راجع النتائج</button>` : '<span class="muted small">لا توجد تسليمات بعد.</span>'}<button class="btn" type="button" id="mArch">📚 الأرشيف والشهادات</button><button class="btn gold" type="button" id="mAllC">⬇️ كل الشهادات دفعة واحدة</button></div>
       </div>`;
     $('#crGo', body).onclick = () => startClassroom($('#crScope', body).value);
+    drawNbCard($('#nbCard', body));
     { const L = computeLists(D.challenges || [], D.himma || [], D.students, new Date(), roundPer());
       mountLists($('#lsT', body), L.lists, { classes: D.classes, onExport: (k, st) => exportList(L.lists, k, st) }); }
     mountBoard($('#hbBoard', body), { ...board, at: null }, { classes: D.classes, pickClass: true });

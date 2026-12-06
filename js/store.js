@@ -343,6 +343,8 @@ const local = {
   async getMihrabCfg() { return LS.get('mihrabCfg', null); },
   // 🎓 اختبرني
   async getExamCfg() { return LS.get('examCfg', null); },
+  async getRankCfg() { return LS.get('rankCfg', null); },
+  async setRankCfg(c) { LS.set('rankCfg', { ...c, at: now() }); },
   async setExamCfg(c) { LS.set('examCfg', { ...c, at: now() }); },
   async addExam(x) { const m = LS.get('exams', {}), id = uid(); m[id] = { ...x, uid: 'u' + x.pn, at: now() }; LS.set('exams', m); return id; },
   async saveExam(id, patch) { const m = LS.get('exams', {}); if (m[id]) { m[id] = { ...m[id], ...patch }; LS.set('exams', m); } },
@@ -929,6 +931,8 @@ async function makeCloud() {
     // 🕌 المحراب
     async getMihrabCfg() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'mihrabCfg')); return d.exists() ? d.data() : null; },
     // 🎓 اختبرني: exams/{id} وتسجيلات كل سؤال في exams/{id}/audio/q{i}_p{k}
+    async getRankCfg() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'rankCfg')); return d.exists() ? d.data() : null; },
+    async setRankCfg(c) { await setDoc(doc(db, 'leaderboard', 'rankCfg'), { ...c, at: now() }); },
     async getExamCfg() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'examCfg')); return d.exists() ? d.data() : null; },
     async setExamCfg(c) { await setDoc(doc(db, 'leaderboard', 'examCfg'), { ...c, at: now() }); },
     async addExam(x) { const r = doc(collection(db, 'exams')); await setDoc(r, { ...x, uid: auth.currentUser.uid, at: now() }); return r.id; },
