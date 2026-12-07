@@ -172,7 +172,10 @@ service cloud.firestore {
             && ((resource.data.status == 'req' && request.resource.data.status == 'cancel'
                  && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']))
               || (resource.data.status in ['ok', 'run'] && request.resource.data.status in ['run', 'done']
-                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'res', 'startAt', 'doneAt', 'auto']))));
+                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'res', 'startAt', 'doneAt', 'auto']))
+              // بعد الانتهاء: يُكمل جهاز الطالب تحليل التجويد في الخلفية (res وauto فقط)
+              || (resource.data.status == 'done' && request.resource.data.status == 'done'
+                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['res', 'auto']))));
       allow delete: if isTeacher();
       match /audio/{k} {
         allow read: if isTeacher() || (signedIn() && get(/databases/$(database)/documents/exams/$(id)).data.uid == request.auth.uid);

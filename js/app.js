@@ -5989,7 +5989,8 @@ function viewTeacher(app) {
       const [{ examCfg }, U, L, c] = await Promise.all([import('./exams.js'), import('./examui.js'), store.listExams().catch(() => []), store.getExamCfg().catch(() => null)]);
       EXU = U; EXC = examCfg(c); D.exams = L || [];
       // الاعتماد الآلي إن اختاره المعلم
-      if (EXC.autoOk) for (const x of D.exams.filter((y) => y.status === 'done' && y.auto != null)) await EXU.approve(x, {}, exT(null)).catch((e) => console.warn('exam auto', e));
+      if (EXC.autoOk) for (const x of D.exams.filter((y) => y.status === 'done' && y.auto != null && !EXU.tjPending(y))) await EXU.approve(x, {}, exT(null)).catch((e) => console.warn('exam auto', e));
+      EXU.tjSweep(exT(null)); // يُكمل تحليل التجويد الذي لم يكتمل على جهاز الطالب
       exBadge();
     } catch (e) { console.warn('examsT', e); D.exams = D.exams || []; }
     schedulePublish();
@@ -6000,11 +6001,13 @@ function viewTeacher(app) {
       saveCfg: async (c) => { try { await store.setExamCfg({ mode: c.mode, pns: c.pns, classes: c.classes, pass: c.pass, validH: c.validH, gapDays: c.gapDays, hintPen: c.hintPen, hintMax: c.hintMax, qMin: c.qMin, autoOk: !!c.autoOk, rw: c.rw, exBonus: c.exBonus }); toast('حُفظ ✓'); } catch (e) { toast('تعذّر الحفظ: ' + (e.code || e.message)); } if (body) drawExamsTab(body); },
       notify: async (pn, title, text, tag) => { try { const nid = await store.addStudentNotif(pn, { type: 'exam', title, body: text, link: './#/student', tag }); if (nid) sendPush(nid, pn).catch(() => {}); } catch (e) { console.warn('exam notif', e); } },
       grant: (pn, n) => store.grantCoins(pn, n), badge: (pn, b) => store.addBadges({ [pn]: b }),
-      publish: () => { exBadge(); schedulePublish(); }, redraw: () => { exBadge(); if (body?.isConnected) drawExamsTab(body); },
+      publish: () => { exBadge(); schedulePublish(); }, redraw: () => { exBadge(); const b = body || exBody; if (b?.isConnected) drawExamsTab(b); },
       mapOf: (pn) => mapFromSubs((D.subs || []).filter((x) => x.pn === pn)),
     };
   }
+  let exBody = null;
   async function drawExamsTab(body) {
+    exBody = body;
     body.innerHTML = '<div id="exT"><div class="loading">…</div></div>';
     if (!EXU) await loadExamsT();
     if (!EXU) { body.innerHTML = '<div class="notice">تعذّر التحميل.</div>'; return; }

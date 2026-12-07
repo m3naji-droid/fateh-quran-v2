@@ -15,8 +15,12 @@ export async function health() {
   return r.json();
 }
 
-/** يرسل التسجيل ويتابع المهمة حتى تنتهي. onProgress يستقبل نصاً لعرضه. */
-export async function analyze(blob, { surah, from, to }, onProgress = () => {}, signal) {
+/** يرسل التسجيل ويتابع المهمة حتى تنتهي. onProgress يستقبل نصاً لعرضه. stat (اختياري) يُملأ بالتوقيت: busy وقت انتظار الازدحام، req وقت الرفع والتحليل، tries عدد المحاولات */
+export async function analyze(blob, rng, onProgress = () => {}, signal, stat = {}) {
+  const t0 = Date.now(); stat.busy = 0; stat.tries = 0;
+  try { return await analyze0(blob, rng, onProgress, signal, stat); } finally { stat.all = Date.now() - t0; stat.req = stat.all - stat.busy; }
+}
+async function analyze0(blob, { surah, from, to }, onProgress, signal, stat) {
   const fd = new FormData();
   fd.append('file', blob, 'recitation.' + ((blob.type || '').includes('mp4') ? 'mp4' : 'webm'));
   fd.append('surah', surah);
@@ -42,12 +46,13 @@ export async function analyze(blob, { surah, from, to }, onProgress = () => {}, 
   try {
     // عند ازدحام الخادم (429/503) نعيد المحاولة تلقائياً بفواصل متزايدة لمدة تصل إلى نحو ٨ دقائق
     for (let attempt = 0; ; attempt++) {
+      stat.tries = attempt + 1;
       r = await fetch(base() + '/analyze', { method: 'POST', body: fd, headers, signal });
       j = await r.json().catch(() => ({}));
       const busy = r.status === 429 || (r.status === 503 && !/النموذج/.test(String(j.detail || '')));
       if (!busy || attempt >= 12) break;
       const wait = Math.min(60, 8 + attempt * 6) * 1000 + Math.random() * 4000;
-      busyUntil = Date.now() + wait;
+      busyUntil = Date.now() + wait; stat.busy += wait;
       await new Promise((res, rej) => {
         const t = setTimeout(res, wait);
         signal?.addEventListener('abort', () => { clearTimeout(t); rej(new Error('aborted')); }, { once: true });
