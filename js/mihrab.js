@@ -207,10 +207,17 @@ export function mountMihrab(ctx) {
       `الإعدادات: مكان=${P.rv} صدى=${Math.round(P.wet * 100)}% صوت=${Math.round(P.vol * 100)}% ضجيج=${P.ns ? 'نعم' : 'لا'}`,
       `التسجيلات: ${takes.map((t) => `${t.blob?.type || '?'} ${Math.round((t.blob?.size || 0) / 1024)}KB ${t.dur}s`).join(' | ') || '-'}`, '— السجل —', ...LOG].join('\n');
     const box = document.createElement('div'); box.className = 'mh-sheet';
-    box.innerHTML = `<div><h3>🩺 تشخيص الصوت</h3><p class="small">انسخ هذا التقرير وأرسله لمعلمك أو للمطوّر ليعرف مكان الخلل بالضبط.</p><pre class="mh-log">${esc(txt)}</pre>
-      <div class="row"><button type="button" class="car-go" id="dgCp">📋 انسخ التقرير</button><button type="button" class="car-b" id="dgX">إغلاق</button></div></div>`;
+    box.innerHTML = `<div><h3>🩺 تشخيص الصوت</h3><p class="small">إن واجهت تشويشاً أو انقطاعاً فأرسل هذا التقرير لمعلمك، واكتب ما حدث، فيعرف مكان الخلل بالضبط.</p>
+      ${ctx.sendReport ? '<textarea id="dgNote" rows="2" maxlength="200" placeholder="ماذا حدث؟ مثلاً: تشويش عند سماع التسجيل الثاني" style="width:100%;font:inherit;border-radius:10px;padding:8px"></textarea>' : ''}<pre class="mh-log">${esc(txt)}</pre>
+      <div class="row">${ctx.sendReport ? '<button type="button" class="car-go" id="dgSend">📨 أرسل لمعلمي</button>' : ''}<button type="button" class="car-b" id="dgCp">📋 انسخ</button><button type="button" class="car-b" id="dgX">إغلاق</button></div></div>`;
     ov.appendChild(box);
     box.querySelector('#dgX').onclick = () => box.remove();
+    const sb = box.querySelector('#dgSend');
+    if (sb) sb.onclick = async () => {
+      sb.disabled = true; sb.textContent = '…';
+      try { await ctx.sendReport(txt, box.querySelector('#dgNote')?.value.trim() || ''); sb.textContent = '✓ وصل لمعلمك'; ctx.toast?.('📨 أُرسل تقرير الصوت لمعلمك'); }
+      catch (e) { sb.disabled = false; sb.textContent = '📨 أرسل لمعلمي'; ctx.toast?.('تعذّر الإرسال: ' + (e.code || e.message)); }
+    };
     box.querySelector('#dgCp').onclick = async (e) => { try { await navigator.clipboard.writeText(txt); e.currentTarget.textContent = '✓ نُسخ'; } catch { const r = document.createRange(); r.selectNodeContents(box.querySelector('pre')); getSelection().removeAllRanges(); getSelection().addRange(r); e.currentTarget.textContent = 'حدّد النص وانسخه'; } };
   }
   function stop() {

@@ -3342,6 +3342,15 @@ function viewStudent(app) {
         myNoms: () => store.listMyVoiceNoms(me.id),
         nominate: (blob, meta) => store.addVoiceNom({ ...meta, pn: me.id, name: me.name, classId: me.classId, className: data.classes?.find((c) => c.id === me.classId)?.name || '' }, blob),
         onClose: () => { mhComp = null; },
+        // 🩺 تقرير الصوت يصل المعلم في «الملاحظات» (حدّ الملاحظة ١٠٠٠ حرف: يُختصر السجل من أوله)
+        sendReport: async (rep, note) => {
+          const head = `🩺 تقرير صوت المحراب${note ? `\n💬 ${note}` : ''}\n`;
+          let body = rep; const max = 990 - head.length;
+          if (body.length > max) { const [top, log = ''] = body.split('— السجل —'); const lines = log.trim().split('\n'); while (lines.length && (top + '— السجل —\n…\n' + lines.join('\n')).length > max) lines.shift(); body = (top + '— السجل —\n…\n' + lines.join('\n')).slice(0, max); }
+          const cls = data.classes?.find((c) => c.id === me.classId);
+          const id = await store.addFeedback(me.id, { name: me.name, classId: me.classId || '', className: cls?.name || '', kind: 'complaint', text: head + body });
+          notifyFeedback(me.id, id).catch(() => {});
+        },
       });
     }).catch((e) => { mhComp = null; toast('تعذّر فتح المحراب: ' + e.message); });
   }
