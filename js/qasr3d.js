@@ -82,6 +82,14 @@ export class Scene3D {
     });
   }
   setLabels(L) { this.labels = L; this.lbl.innerHTML = ''; }
+  /** تختفي الأسماء بعد ms، وتعود كلما لُمس المشهد (رسائل الدعابات لا تختفي) */
+  autoHide(ms = 10000) {
+    const go = () => { this.lbl.classList.remove('hid'); clearTimeout(this._hT); if (!this.keepLbl) this._hT = setTimeout(() => this.lbl.classList.add('hid'), ms); };
+    this.showLbl = go;
+    ['pointerdown', 'wheel'].forEach((k) => this.R.domElement.addEventListener(k, go, { passive: true }));
+    go();
+  }
+  setKeepLabels(v) { this.keepLbl = !!v; this.showLbl?.(); }
   addLabel(l) { this.labels.push(l); this.lbl.innerHTML = ''; return l; }
   dropLabel(l) { const i = this.labels.indexOf(l); if (i >= 0) { this.labels.splice(i, 1); this.lbl.innerHTML = ''; } }
   snapshot() { this.R.render(this.S, this.C); return this.R.domElement.toDataURL('image/png'); }
@@ -243,6 +251,7 @@ export function buildMap(sc, { N, plots, me, sel, center, waqfFill = 0, lit = nu
       if (sc.night && lit && !lit.has(p.pn)) { const off = (MATS.off ||= new T.MeshStandardMaterial({ color: 0x1a2340, roughness: 0.6 })); G.traverse((o) => { if (o.isMesh && o.material === M.win) o.material = off; }); }
       mergeStatic(G); G.scale.setScalar(p.main ? 0.95 : 1.05); G.position.set(x, 0, z); G.traverse((o) => (o.castShadow = o.receiveShadow = false));
       G.userData.tap = { kind: 'plot', id }; sc.S.add(G); sc.pick.push(G);
+      if (!p.main) { const g = buildGarden(p.sk); if (g) { g.position.set(x, 0, z); sc.S.add(g); } }
       const likes = Object.keys(p.likes || {}).length;
       labels.push({ p: [x, (p.lv || 0) >= 5 ? 11 : 5, z], html: `${mine ? '⭐ ' : ''}${esc(first(p.name))}${p.main ? ' (توسعة)' : ''}${likes ? ` <small>❤${AR(likes)}</small>` : ''}`, cls: mine ? 'me' : '' });
     } else { const pin = add(pinG, pinM, x, 1.6, z, sc.S); pin.rotation.x = Math.PI; pin.castShadow = false; }
@@ -525,3 +534,156 @@ export function fxKit(sc) {
 
 /** يطفئ نوافذ القصر (ليلاً لمن لم يتدرّب اليوم) */
 export function windowsOff(G) { const M = mats(true), off = (MATS.off ||= new T.MeshStandardMaterial({ color: 0x1a2340, roughness: 0.6 })); G.traverse((o) => { if (o.isMesh && o.material === M.win) o.material = off; }); }
+
+
+/* ------------------------------------------------ 🌳 حديقة القصر: تكبر مع أيام المواظبة المتتالية، وتذبل قليلاً إن انقطع يومين (ولا تموت) */
+const dayN = (d) => Math.floor(Date.parse(d + 'T12:00:00Z') / 864e5);
+const todayR = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
+export function gardenStage(sk) {
+  const n = Math.max(sk?.n || 0, sk?.m || 0);
+  const st = n >= 30 ? 4 : n >= 14 ? 3 : n >= 7 ? 2 : n >= 3 ? 1 : 0;
+  const wilt = !!sk?.d && dayN(todayR()) - dayN(sk.d) >= 2;
+  return { st, wilt };
+}
+const GM = {};
+function gMats() {
+  if (GM.leaf) return GM;
+  const std = (o) => new T.MeshStandardMaterial({ roughness: 0.9, ...o });
+  Object.assign(GM, { leaf: std({ color: 0x2f8f46 }), leafW: std({ color: 0xb59a3a }), bush: std({ color: 0x3f9d55 }), bushW: std({ color: 0x9c9a4a }), trunk: std({ color: 0x8a5a2b }),
+    sprout: std({ color: 0x5cbf6a }), soil: std({ color: 0x8b6b45 }), stone: std({ color: 0xe9e2d0 }), water: std({ color: 0x5ab8ea, emissive: 0x1d6fa5, emissiveIntensity: 0.25, roughness: 0.2 }),
+    fl: [0xe65a7a, 0xf0c02a, 0x9b6bd6, 0xff8a3d].map((c) => std({ color: c })) });
+  return GM;
+}
+function palm(G, x, z, h, leafM, sway = false) {
+  const M = gMats(), g = new T.Group(); g.position.set(x, 0, z); G.add(g);
+  const tr = new T.Mesh(new T.CylinderGeometry(0.22, 0.32, h, 6), M.trunk); tr.position.y = h / 2; g.add(tr);
+  const top = new T.Group(); top.position.y = h; g.add(top);
+  for (let i = 0; i < 6; i++) { const l = new T.Mesh(new T.BoxGeometry(2.6, 0.08, 0.55), leafM); l.position.set(Math.cos((i * Math.PI) / 3) * 1.1, -0.25, Math.sin((i * Math.PI) / 3) * 1.1); l.rotation.y = -(i * Math.PI) / 3; l.rotation.z = -0.35; top.add(l); }
+  if (sway) top.userData.sway = Math.random() * 6;
+  return top;
+}
+/** مجسمات الحديقة حول القصر (مدمجة في مجسم واحد لخفة الرسم) */
+export function buildGarden(sk) {
+  const { st, wilt } = gardenStage(sk), M = gMats(), G = new T.Group();
+  const leaf = wilt ? M.leafW : M.leaf, bush = wilt ? M.bushW : M.bush, E = 11.5;
+  const add = (geo, m, x, y, z) => { const o = new T.Mesh(geo, m); o.position.set(x, y, z); G.add(o); return o; };
+  if (st === 0) {
+    [[-E, E], [E, E], [-E, -E], [E, -E]].forEach(([x, z]) => { add(new T.CylinderGeometry(0.9, 0.9, 0.12, 8), M.soil, x, 0.25, z); add(new T.ConeGeometry(0.25, 0.7, 5), M.sprout, x, 0.6, z); });
+  } else {
+    const bushes = [[-E, E], [E, E], [-E, -E], [E, -E], [0, -E], [-E, 0], [E, 0]].slice(0, st >= 2 ? 7 : 4);
+    bushes.forEach(([x, z], i) => { if ((st >= 2 && i < 2) || (st >= 4 && i === 6)) return; add(new T.IcosahedronGeometry(1.1, 0), bush, x, 0.9, z); add(new T.IcosahedronGeometry(0.8, 0), bush, x + 0.9, 0.7, z + 0.3); });
+    if (st >= 2) { palm(G, -E, E, 5, leaf); palm(G, E, E, 5, leaf); }
+    if (st >= 3) { palm(G, -E, -E, 6, leaf); palm(G, E, -E, 6, leaf); if (!wilt) for (let i = 0; i < 8; i++) add(new T.SphereGeometry(0.32, 6, 4), M.fl[i % 4], -6 + i * 1.7, 0.45, E + 0.6); }
+    if (st >= 4) { add(new T.CylinderGeometry(2, 2.2, 0.6, 12), M.stone, E, 0.4, 0); add(new T.CylinderGeometry(1.6, 1.6, 0.1, 12), M.water, E, 0.72, 0); add(new T.CylinderGeometry(0.2, 0.25, 1.4, 6), M.stone, E, 1.2, 0); add(new T.SphereGeometry(0.45, 8, 6), M.water, E, 2, 0); }
+  }
+  G.traverse((o) => (o.castShadow = o.receiveShadow = false));
+  return mergeStatic(G);
+}
+
+/* ------------------------------------------------ 🚗 حياة الأرض: سيارات ومشاة وطيور وقوارب وسحب ونخيل يتمايل، وشاحنة توصيل، وزائر يمشي، ووقت الصلاة */
+export function ambient(sc, { N, P = 34 }) {
+  const half = (N * P) / 2, S = sc.S, root = new T.Group(); S.add(root);
+  const std = (o) => new T.MeshStandardMaterial({ roughness: 0.7, ...o }), night = sc.night;
+  const nodes = Array.from({ length: N + 1 }, (_, i) => (i - N / 2) * P);
+  const DIR = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  const okNode = (i, j) => i >= 0 && j >= 0 && i <= N && j <= N;
+  const agents = [];
+  /* وكيل يمشي على شبكة الشوارع */
+  function agent(obj, { speed, lane, bob = 0, i, j, d, path = null, onEnd = null }) {
+    const a = { obj, speed, lane, bob, i, j, d, t: 0, path, onEnd, ph: Math.random() * 6, mode: 'walk' };
+    root.add(obj); agents.push(a); return a;
+  }
+  const pickDir = (a) => {
+    if (a.path?.length) { const [ti, tj] = a.path[0]; if (ti === a.i && tj === a.j) { a.path.shift(); if (!a.path.length) return -1; } const [ni, nj] = a.path[0]; return ni > a.i ? 0 : nj > a.j ? 1 : ni < a.i ? 2 : 3; }
+    if (a.path) return -1;
+    const opts = [0, 1, 2, 3].filter((d) => okNode(a.i + DIR[d][0], a.j + DIR[d][1]) && d !== (a.d + 2) % 4);
+    return opts.includes(a.d) && Math.random() < 0.6 ? a.d : opts[Math.floor(Math.random() * opts.length)] ?? (a.d + 2) % 4;
+  };
+  function step(a, dt, t) {
+    if (a.mode === 'gone') return;
+    a.t += (dt * a.speed) / P;
+    while (a.t >= 1) { a.i += DIR[a.d][0]; a.j += DIR[a.d][1]; a.t -= 1; const nd = pickDir(a); if (nd < 0) { a.t = 0; a.mode = 'gone'; a.obj.visible = false; a.onEnd?.(a); return; } a.d = nd; }
+    const [dx, dz] = DIR[a.d], x = nodes[a.i] + dx * a.t * P, z = nodes[a.j] + dz * a.t * P;
+    a.obj.position.set(x - dz * a.lane, a.bob ? Math.abs(Math.sin(t * 9 + a.ph)) * a.bob : 0, z + dx * a.lane);
+    a.obj.rotation.y = -Math.atan2(dz, dx);
+  }
+  /* الأشكال */
+  const CAR_C = [0xd94b4b, 0x3b7dd8, 0xf2f2f2, 0x2f2f2f, 0xf0b429, 0x3aa86b, 0x8e5bd6];
+  const lightM = std({ color: 0xfff3c4, emissive: 0xffe08a, emissiveIntensity: night ? 2.2 : 0.3 });
+  const glassM = std({ color: 0x9fc6e8, roughness: 0.2 }), wheelM = std({ color: 0x222222 });
+  function car(color, truck = false) {
+    const g = new T.Group(), body = std({ color });
+    const L = truck ? 3.2 : 2.4;
+    const b = new T.Mesh(new T.BoxGeometry(L, truck ? 1.3 : 0.7, 1.2), truck ? std({ color: 0xffffff }) : body); b.position.y = truck ? 1.05 : 0.6; g.add(b);
+    const c = new T.Mesh(new T.BoxGeometry(truck ? 1 : 1.3, 0.55, 1.1), truck ? body : glassM); c.position.set(truck ? L / 2 - 0.1 : -0.1, truck ? 0.7 : 1.15, 0); g.add(c);
+    [[-L / 2 + 0.5, 0.62], [L / 2 - 0.5, 0.62], [-L / 2 + 0.5, -0.62], [L / 2 - 0.5, -0.62]].forEach(([x, z]) => { const w = new T.Mesh(new T.CylinderGeometry(0.28, 0.28, 0.2, 8), wheelM); w.rotation.x = Math.PI / 2; w.position.set(x, 0.28, z); g.add(w); });
+    [0.35, -0.35].forEach((z) => { const h = new T.Mesh(new T.BoxGeometry(0.08, 0.18, 0.25), lightM); h.position.set(L / 2 + (truck ? 0.55 : 0), truck ? 0.5 : 0.6, z); g.add(h); });
+    if (truck) { const box = new T.Mesh(new T.BoxGeometry(0.6, 0.6, 0.6), std({ color: 0xc89b5a })); box.position.set(-0.6, 2, 0); g.add(box); }
+    g.traverse((o) => (o.castShadow = false));
+    return g;
+  }
+  const thobe = std({ color: 0xf7f7f2 }), skin = [0xc99a6b, 0xa8774c, 0xe0b48a].map((c) => std({ color: c })), shmagh = [std({ color: 0xf7f7f2 }), std({ color: 0xc8443f })];
+  function person() {
+    const g = new T.Group();
+    const b = new T.Mesh(new T.CylinderGeometry(0.22, 0.34, 1.3, 7), thobe); b.position.y = 0.65; g.add(b);
+    const h = new T.Mesh(new T.SphereGeometry(0.22, 8, 6), skin[Math.floor(Math.random() * 3)]); h.position.y = 1.5; g.add(h);
+    const s = new T.Mesh(new T.ConeGeometry(0.3, 0.32, 8), shmagh[Math.random() < 0.6 ? 0 : 1]); s.position.y = 1.72; g.add(s);
+    g.scale.setScalar(1.25); g.traverse((o) => (o.castShadow = false));
+    return g;
+  }
+  const rnd = (n) => Math.floor(Math.random() * n);
+  const spawnAt = () => { const i = rnd(N + 1), j = rnd(N + 1); const opts = [0, 1, 2, 3].filter((d) => okNode(i + DIR[d][0], j + DIR[d][1])); return { i, j, d: opts[rnd(opts.length)] }; };
+  const cars = [], walkers = [];
+  const nC = Math.min(8, 3 + N), nW = Math.min(12, 4 + N);
+  for (let k = 0; k < nC; k++) cars.push(agent(car(CAR_C[k % CAR_C.length]), { speed: 7 + Math.random() * 3, lane: 0.75, ...spawnAt(), t: Math.random() }));
+  for (let k = 0; k < nW; k++) walkers.push(agent(person(), { speed: 1.6 + Math.random() * 0.6, lane: 1.9 * (Math.random() < 0.5 ? 1 : -1), bob: 0.08, ...spawnAt() }));
+  /* طيور */
+  const birdM = std({ color: 0xf4f4f4 }), birds = new T.Group(); root.add(birds);
+  const wing = (s) => { const w = new T.Mesh(new T.BoxGeometry(0.9, 0.05, 0.4), birdM); w.position.x = s * 0.45; return w; };
+  const flock = Array.from({ length: 7 }, (_, k) => { const g = new T.Group(), l = new T.Group(), r = new T.Group(); l.add(wing(-1)); r.add(wing(1)); g.add(l, r, new T.Mesh(new T.BoxGeometry(0.25, 0.2, 0.7), birdM)); g.userData = { l, r, o: k }; birds.add(g); return g; });
+  birds.visible = !night;
+  /* قوارب ونوارس */
+  const boats = [0, 1].map((k) => { const g = new T.Group(); const h = new T.Mesh(new T.BoxGeometry(5, 1, 2), std({ color: k ? 0xffffff : 0x8a5a2b })); h.position.y = -0.9; g.add(h); const sail = new T.Mesh(new T.ConeGeometry(1.4, 4, 3), std({ color: 0xf8f1e0 })); sail.position.set(0, 1.6, 0); g.add(sail); root.add(g); g.userData.o = k * Math.PI; return g; });
+  /* سحب */
+  const cloudM = new T.MeshStandardMaterial({ color: night ? 0x8090a8 : 0xffffff, transparent: true, opacity: night ? 0.5 : 0.92, roughness: 1 });
+  const clouds = Array.from({ length: 5 }, (_, k) => { const g = new T.Group(); for (let i = 0; i < 4; i++) { const m = new T.Mesh(new T.SphereGeometry(2.5 + Math.random() * 1.5, 8, 6), cloudM); m.position.set(i * 2.6 - 4, Math.random(), Math.random() * 2); g.add(m); } g.position.set(-half * 1.4 + (k * half * 2.8) / 5, 42 + k * 3, -half * 0.8 + ((k * 37) % 5) * half * 0.4); root.add(g); return g; });
+  /* نخيل يتمايل على حافة الجزيرة */
+  const tops = [];
+  for (let k = 0; k < 14; k++) { const a = (k / 14) * Math.PI * 2, r = half * 1.28; tops.push(palm(root, Math.cos(a) * r, Math.sin(a) * r, 6 + (k % 3), gMats().leaf, true)); }
+  root.traverse((o) => { if (o.isMesh) o.castShadow = false; });
+
+  let on = true, prayUntil = 0;
+  const center = Math.floor(N / 2);
+  sc.anim.push((dt, t) => {
+    if (sc.dead) return false;
+    if (!on) return;
+    agents.forEach((a) => step(a, dt, t));
+    flock.forEach((b) => { const o = b.userData.o, a = t * 0.25 + o * 0.35, r = half * 0.45 + (o % 3) * 3; b.position.set(Math.cos(a) * r, 26 + Math.sin(t + o) * 1.5, Math.sin(a) * r); b.rotation.y = -a; const f = Math.sin(t * 10 + o) * 0.6; b.userData.l.rotation.z = f; b.userData.r.rotation.z = -f; });
+    boats.forEach((b) => { const a = t * 0.03 + b.userData.o, r = half * 1.75; b.position.set(Math.cos(a) * r, Math.sin(t * 1.3 + b.userData.o) * 0.15, Math.sin(a) * r); b.rotation.y = -a; b.rotation.z = Math.sin(t * 1.1 + b.userData.o) * 0.05; });
+    clouds.forEach((c) => { c.position.x += dt * 1.6; if (c.position.x > half * 1.6) c.position.x = -half * 1.6; });
+    tops.forEach((tp) => { tp.rotation.z = Math.sin(t * 1.3 + tp.userData.sway) * 0.07; tp.rotation.x = Math.cos(t * 0.9 + tp.userData.sway) * 0.04; });
+    if (prayUntil && Date.now() > prayUntil) { prayUntil = 0; walkers.forEach((a) => { if (a.mode === 'gone' || a.path) { Object.assign(a, spawnAt(), { path: null, mode: 'walk', t: 0 }); a.obj.visible = true; } }); }
+  });
+  /* مسار من عقدة إلى عقدة على الشبكة (أفقي ثم عمودي) */
+  const route = (i0, j0, i1, j1) => { const p = []; let i = i0, j = j0; while (i !== i1) { i += Math.sign(i1 - i); p.push([i, j]); } while (j !== j1) { j += Math.sign(j1 - j); p.push([i, j]); } return p; };
+  const nodeOf = (x, z) => [Math.max(0, Math.min(N, Math.round(x / P + N / 2))), Math.max(0, Math.min(N, Math.round(z / P + N / 2)))];
+  const cornerOf = (id) => { const [c, r] = id.split('_').map(Number); return [c + 1, r + 1]; }; // زاوية القطعة الأمامية
+  function travel(obj, fromId, toId, speed, lane, onEnd) {
+    const [i0, j0] = cornerOf(fromId), [i1, j1] = cornerOf(toId), path = route(i0, j0, i1, j1);
+    if (!path.length) { onEnd?.(); return null; }
+    const [ni, nj] = path[0], d = ni > i0 ? 0 : nj > j0 ? 1 : ni < i0 ? 2 : 3;
+    return agent(obj, { speed, lane, bob: lane > 1 ? 0.08 : 0, i: i0, j: j0, d, path, onEnd: (a) => { root.remove(a.obj); agents.splice(agents.indexOf(a), 1); onEnd?.(); } });
+  }
+  return {
+    setOn(v) { on = !!v; root.visible = on; },
+    /** 🚚 شاحنة توصيل من طرف الأرض إلى قصر */
+    truck(toId, onEnd) { const edge = `0_${N - 1}`; return travel(car(0x0f5c46, true), edge, toId, 9, 0.75, onEnd); },
+    /** 🚶 زائر يمشي من قصره إلى قصر زميله */
+    walk(fromId, toId, onEnd, speed = 14) { const p = person(); p.scale.setScalar(1.8); return travel(p, fromId, toId, speed, 1.9, onEnd); },
+    /** 🕌 وقت الصلاة: يتجه المشاة إلى وسط الأرض */
+    pray(ms = 15 * 60e3) {
+      prayUntil = Date.now() + ms;
+      walkers.forEach((a) => { if (a.mode === 'gone') return; const ti = center + (a.i > center ? 1 : 0), tj = center + (a.j > center ? 1 : 0); const nx = a.i + DIR[a.d][0], nz = a.j + DIR[a.d][1]; a.path = route(nx, nz, ti, tj); a.path.unshift([nx, nz]); });
+    },
+  };
+}

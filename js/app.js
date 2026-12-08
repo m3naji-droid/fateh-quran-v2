@@ -2785,8 +2785,10 @@ function viewStudent(app) {
   function syncPlot() {
     const p = FEAT.qasr?.plot; if (!p) return;
     const days = activeDays(), d = riyadhDay(), st = streakOf(days).days, lit = days.has(d) ? d : p.lit || '';
-    const sk = { n: st, d: st ? d : (p.sk?.d || '') };
-    if (p.lit === lit && p.sk?.n === sk.n && p.sk?.d === sk.d) return;
+    // d آخر يوم تدرّب فيه، وm أطول سلسلة بلغها (حديقة قصره تكبر بها، وتذبل إن انقطع يومين)
+    const last = [...days].filter((x) => x <= d).sort().pop() || p.sk?.d || '';
+    const sk = { n: st, d: last, m: Math.max(p.sk?.m || 0, st) };
+    if (p.lit === lit && p.sk?.n === sk.n && p.sk?.d === sk.d && p.sk?.m === sk.m) return;
     store.savePlot(p.id, { lit, sk }).then(() => { p.lit = lit; p.sk = sk; }).catch(() => {});
   }
   /* مربعات الميزات أعلى صفحة الطالب: ملوّنة إن فعّلها المعلم، و«قريباً» إن لم يفعّلها */

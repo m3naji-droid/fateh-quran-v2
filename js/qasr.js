@@ -5,6 +5,23 @@
 // - المعلم يحدد من يرى كل ميزة: الجميع، أو طلاب معيّنون، أو لا أحد.
 import { store } from './store.js';
 import { toArabicDigits as ar } from './quran.js';
+import { dayTimes } from './prayer.js';
+import { b64ToBlob } from './images.js';
+
+/* 🕌 صوت الأذان (يرفعه المعلم)، يُحفظ في ذاكرة الجهاز حتى لا يُنزَّل كل مرة */
+let ADHAN_URL = null;
+async function adhanUrl() {
+  if (ADHAN_URL) return ADHAN_URL;
+  const m = await store.getAdhanMeta().catch(() => null); if (!m?.parts) return null;
+  const key = 'https://fateh.local/adhan-' + encodeURIComponent(m.at || '1');
+  try { const c = await caches.open('fp-adhan'); const r = await c.match(key); if (r) return (ADHAN_URL = URL.createObjectURL(await r.blob())); } catch {}
+  const a = await store.getAdhan().catch(() => null); if (!a?.b64) return null;
+  const blob = b64ToBlob(a.b64, a.type || 'audio/mpeg');
+  try { const c = await caches.open('fp-adhan'); await c.put(key, new Response(blob)); } catch {}
+  return (ADHAN_URL = URL.createObjectURL(blob));
+}
+const PRAY = [['fajr', 'الفجر'], ['dhuhr', 'الظهر'], ['asr', 'العصر'], ['maghrib', 'المغرب'], ['isha', 'العشاء']];
+const lpref = { get: (k, d) => { try { const v = localStorage.getItem('fp_q_' + k); return v == null ? d : v; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('fp_q_' + k, v); } catch {} } };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const num = (n) => ar(Math.round(n || 0).toLocaleString('en-US').replace(/,/g, '٬'));
@@ -105,7 +122,7 @@ const unitsTxt = (W, n) => { const T = WAQF_TYPES[W?.type] || WAQF_TYPES.mushaf;
 export function mountQasrStudent(host, ctx) {
   const { me, toast, confetti, openModal, closeModal, confirmBox } = ctx;
   let view = ctx.view || 'map', sc = null, gone = false, CFG = null, W = null, DON = {}, PLOTS = [], sel = null, visit = null, room = 'all', extView = false, M3 = null;
-  let FX = [], SENT = [], INBOX = [], CEL = {}, KIT = null;
+  let FX = [], SENT = [], INBOX = [], CEL = {}, KIT = null, AMB = null, DELIVER = null, prT = null, adhanAu = null;
   const OBS = !!ctx.observer; // المعلم يتجول ويزور القصور
   const coins = () => (OBS ? 0 : ctx.coins());
   const N = () => Math.max(5, Math.min(13, (CFG?.n || 9) | 1));
@@ -125,7 +142,7 @@ export function mountQasrStudent(host, ctx) {
     CFG = c; W = w; DON = d || {}; PLOTS = p || []; M3 = m; FX = (fx || []).sort((a, b) => (a.at || '').localeCompare(b.at || '')); SENT = sent || []; INBOX = (inbox || []).filter((x) => ago(x.at) < 7 * D1).sort((a, b) => (b.at || '').localeCompare(a.at || '')); CEL = cel || {};
     await m.loadThree();
   }
-  const kill = () => { sc?.dispose(); sc = null; KIT = null; };
+  const kill = () => { clearInterval(prT); prT = null; adhanAu?.pause(); adhanAu = null; AMB = null; sc?.dispose(); sc = null; KIT = null; };
   function shell(tools = '') {
     const tabs = [...(qOn() ? [['map', '🗺️ الخريطة'], ...(OBS ? [] : [['mine', '🏰 قصري']])] : []), ...(wOn() ? [['waqf', `${(WAQF_TYPES[W.type] || WAQF_TYPES.mushaf).ic} الوقف`]] : [])];
     host.innerHTML = `<div class="qs">
@@ -157,7 +174,7 @@ export function mountQasrStudent(host, ctx) {
 
   /* ---------------- الخريطة */
   function drawMap() {
-    const el = shell(`<button type="button" class="q3-b" id="qFind" title="ابحث عن زميل">🔍</button>${mainPlot() ? '<button type="button" class="q3-b" id="qMe" title="قصري">🏰</button>' : ''}<button type="button" class="q3-b" id="qIn">＋</button><button type="button" class="q3-b" id="qOut">－</button>`);
+    const el = shell(`<button type="button" class="q3-b" id="qLbl" title="الأسماء">🏷️</button><button type="button" class="q3-b" id="qAmb" title="حركة الأرض">${lpref.get('amb', '1') === '1' ? '🚗' : '⏸️'}</button><button type="button" class="q3-b" id="qAdh" title="صوت الأذان">${lpref.get('adhan', '1') === '1' ? '🔊' : '🔇'}</button><button type="button" class="q3-b" id="qFind" title="ابحث عن زميل">🔍</button>${mainPlot() ? '<button type="button" class="q3-b" id="qMe" title="قصري">🏰</button>' : ''}<button type="button" class="q3-b" id="qIn">＋</button><button type="button" class="q3-b" id="qOut">－</button>`);
     title('🏝️ أرض المقرأة');
     const n = N(), P = 34, span = n * P;
     sc = new M3.Scene3D(el, { dist: span * 0.62, el: 0.85, ang: 0.35, minD: 25, maxD: span * 1.4, target: [0, 0, 0], fov: 45, onTap: (t) => tapMap(t) });
@@ -166,6 +183,7 @@ export function mountQasrStudent(host, ctx) {
     sc._tiles = M.tiles;
     decorateMap();
     hint('👆 اسحب للتنقل، قرّب بإصبعين، اضغط على أي قطعة');
+    lifeOn(n);
     const mp = mainPlot();
     if (sel) { const [x, z] = M3.plotXY(sel, n); sc.fly({ tx: x, tz: z, ty: 0, dist: 70, el: 0.75 }, 700); }
     host.querySelector('#qIn').onclick = () => sc.zoom(0.75); host.querySelector('#qOut').onclick = () => sc.zoom(1.3);
@@ -173,6 +191,37 @@ export function mountQasrStudent(host, ctx) {
     host.querySelector('#qFind').onclick = findFriend;
     if (!sel) mapIdle();
     else tapMap({ kind: 'plot', id: sel });
+  }
+  /* 🏷️ الأسماء تختفي بعد ١٠ ثوانٍ، و🚗 حياة الأرض، و🚚 شاحنة ما اشتراه، و👣 زواره اليوم، و🕌 وقت الصلاة بتوقيت البحرين */
+  function lifeOn(n) {
+    const keep = lpref.get('lbl', '0') === '1';
+    sc.autoHide(10000); sc.setKeepLabels(keep);
+    const lb = host.querySelector('#qLbl'); lb.classList.toggle('on', keep);
+    lb.onclick = () => { const v = lpref.get('lbl', '0') !== '1'; lpref.set('lbl', v ? '1' : '0'); sc.setKeepLabels(v); lb.classList.toggle('on', v); toast(v ? '🏷️ الأسماء ظاهرة دائماً' : '🏷️ تختفي الأسماء بعد ١٠ ثوانٍ، وتعود حين تلمس الخريطة'); };
+    try { AMB = M3.ambient(sc, { N: n }); } catch (e) { console.warn('ambient', e); AMB = null; }
+    const ab = host.querySelector('#qAmb');
+    AMB?.setOn(lpref.get('amb', '1') === '1');
+    ab.onclick = () => { const v = lpref.get('amb', '1') !== '1'; lpref.set('amb', v ? '1' : '0'); AMB?.setOn(v); ab.textContent = v ? '🚗' : '⏸️'; toast(v ? '🚗 الحركة تعمل' : '⏸️ أُوقفت الحركة (أخف على الجوال)'); };
+    const dh = host.querySelector('#qAdh');
+    dh.onclick = () => { const v = lpref.get('adhan', '1') !== '1'; lpref.set('adhan', v ? '1' : '0'); dh.textContent = v ? '🔊' : '🔇'; if (!v) adhanAu?.pause(); toast(v ? '🔊 يُسمع الأذان في وقته وأنت في الأرض' : '🔇 لن يُسمع الأذان'); };
+    if (!AMB) return;
+    const mp = mainPlot();
+    if (DELIVER) { const to = DELIVER; DELIVER = null; setTimeout(() => AMB?.truck(to), 600); }
+    if (mp && !OBS) visitsToday(mp).slice(0, 4).forEach((v, i) => { const k = Object.keys(mp.vis || {}).find((u) => mp.vis[u] === v), from = PLOTS.find((q) => q.uid === k && !q.main); if (from && from.id !== mp.id) setTimeout(() => AMB?.walk(from.id, mp.id), 1500 + i * 2500); });
+    const tick = () => {
+      if (!sc || !AMB) return;
+      const now = Date.now(), T = dayTimes(now);
+      for (const [k, name] of PRAY) {
+        const t = T[k]; if (!(now >= t && now < t + 15 * 60e3)) continue;
+        const key = new Date(t).toISOString().slice(0, 16) + k;
+        if (sc._pr !== key) { sc._pr = key; AMB.pray(t + 15 * 60e3 - now); if (now < t + 3 * 60e3) hint(`🕌 حان وقت صلاة ${name}، فالمصلّون يتجهون إلى وسط الأرض`); }
+        if (now < t + 3 * 60e3 && lpref.get('adhan', '1') === '1' && lpref.get('adh_' + key, '') !== '1') {
+          lpref.set('adh_' + key, '1');
+          adhanUrl().then((u) => { if (!u || !sc) return; adhanAu = new Audio(u); adhanAu.play().catch(() => {}); }).catch(() => {});
+        }
+      }
+    };
+    tick(); prT = setInterval(tick, 10000);
   }
   function mapIdle() {
     const mp = mainPlot(), freeN = N() * N() - 1 - PLOTS.length;
@@ -203,7 +252,15 @@ export function mountQasrStudent(host, ctx) {
       card(`<b>${mine ? '⭐ ' : '🏰 '}قصر ${esc(p.name)}${p.main ? '، توسعة' : ''}</b>
         <p class="small muted" style="margin:0">القطعة رقم ${plotNo(id)}، ${p.main ? `المرحلة ${ar(p.ext || 0)} من ٤` : `المرحلة ${ar(p.lv || 0)} من ١٢`}، ❤ ${ar(likes)} «ما شاء الله»</p>
         <div class="row"><button type="button" class="btn primary" id="qVisit">${mine ? '🏰 ادخل قصري' : '👀 زيارة القصر'}</button>${!mine && !p.main && canGift() ? '<button type="button" class="btn gold" id="qGift">🎁 أرسل له</button>' : ''}<button type="button" class="btn" id="qBack">✕</button></div>`);
-      host.querySelector('#qVisit').onclick = () => (mine ? go('mine', { ext: !!p.main }) : go('visit', { visit: p }));
+      host.querySelector('#qVisit').onclick = () => {
+        if (mine) return go('mine', { ext: !!p.main });
+        const mp = mainPlot();
+        if (!AMB || !mp || OBS || lpref.get('amb', '1') !== '1') return go('visit', { visit: p });
+        // 🚶 يمشي من قصرك إلى قصر زميلك، ثم تدخل
+        const [x, z] = M3.plotXY(p.id, N()); sc.fly({ tx: x, tz: z, dist: 75, el: 0.8 }, 900);
+        let done = false; const enter = () => { if (done || gone) return; done = true; go('visit', { visit: p }); };
+        AMB.walk(mp.id, p.id, enter); setTimeout(enter, 4500);
+      };
       const gf = host.querySelector('#qGift'); if (gf) gf.onclick = () => giftMenu(p);
       host.querySelector('#qBack').onclick = () => { sel = null; highlight(null); mapIdle(); };
       return;
@@ -297,7 +354,7 @@ export function mountQasrStudent(host, ctx) {
       const k = +x.dataset.mat, cur = p.mat || 0; if (k <= cur) { if (k === cur) return; toast('لا يمكن الرجوع لخامة أقل.'); return; }
       const price = MAT[k][2] - MAT[cur][2];
       if (!(await confirmBox(`ترقية الخامة إلى «${MAT[k][1]}» بـ${num(price)} عملة؟`, 'رقِّ'))) return;
-      if (await spend(price, (spent) => store.savePlot(p.id, { mat: k }, me.id, spent))) { p.mat = k; toast('✨ تغيّرت خامة قصرك!'); go('mine'); }
+      if (await spend(price, (spent) => store.savePlot(p.id, { mat: k }, me.id, spent))) { DELIVER = p.id; p.mat = k; toast('✨ تغيّرت خامة قصرك!'); go('mine'); }
     }));
     c.querySelectorAll('[data-dome]').forEach((x) => (x.onclick = async () => {
       const k = x.dataset.dome, has = k === 'teal' || p.items?.['d_' + k];
@@ -305,7 +362,7 @@ export function mountQasrStudent(host, ctx) {
       const price = DOMES.find((d) => d[0] === k)[2];
       if (!(await confirmBox(`قبة بلون «${DOMES.find((d) => d[0] === k)[1]}» بـ${num(price)} عملة؟`, 'اشترِ'))) return;
       const items = { ...(p.items || {}), ['d_' + k]: 1 };
-      if (await spend(price, (spent) => store.savePlot(p.id, { dome: k, items }, me.id, spent))) { p.dome = k; p.items = items; go('mine'); }
+      if (await spend(price, (spent) => store.savePlot(p.id, { dome: k, items }, me.id, spent))) { DELIVER = p.id; p.dome = k; p.items = items; go('mine'); }
     }));
     async function save(patch) { try { await store.savePlot(p.id, patch); return true; } catch (e) { toast('تعذّر: ' + (e.code || e.message)); return false; } }
   }
@@ -338,7 +395,7 @@ export function mountQasrStudent(host, ctx) {
       const r = ROOM.find((x) => x.k === b.dataset.buy), have = it[r.k] || 0, price = r.p[have];
       b.disabled = true;
       const items = { ...(p.items || {}), [r.k]: have + 1 };
-      if (await spend(price, (spent) => store.savePlot(p.id, { items }, me.id, spent))) { p.items = items; room = r.v; toast(`🎉 «${r.t}» في قصرك الآن!`); go('interior'); } else b.disabled = false;
+      if (await spend(price, (spent) => store.savePlot(p.id, { items }, me.id, spent))) { DELIVER = p.id; p.items = items; room = r.v; toast(`🎉 «${r.t}» في قصرك الآن!`); go('interior'); } else b.disabled = false;
     }));
   }
 
@@ -547,11 +604,11 @@ export function mountQasrStudent(host, ctx) {
 /* ================================================================= المعلم */
 export function mountQasrTeacher(host, ctx) {
   const { toast, openModal, closeModal, confirmBox, students, classes } = ctx;
-  let CFG = null, W = null, DON = {}, PLOTS = [], ARCH = [], edit = false, LOG = [];
+  let CFG = null, W = null, DON = {}, PLOTS = [], ARCH = [], edit = false, LOG = [], ADM = null;
   const part = ctx.part || 'all'; // 'qasr' أرض المقرأة، 'waqf' الوقف
   const clsName = (id) => classes.find((c) => c.id === id)?.name || '';
   host.innerHTML = '<div class="loading">جارٍ التحميل…</div>';
-  async function load() { [CFG, W, DON, PLOTS, ARCH, LOG] = await Promise.all([store.getQasrCfg().catch(() => null), store.getWaqf().catch(() => null), store.getWaqfDon().catch(() => ({})), store.listPlots().catch(() => []), store.listWaqfArchive().catch(() => []), part === 'waqf' ? [] : store.listFxSince(new Date(Date.now() - 7 * D1).toISOString()).catch(() => [])]); CFG = { ...QASR_DEFAULT, ...(CFG || {}) }; LOG = (LOG || []).sort((a, b) => (b.at || '').localeCompare(a.at || '')); }
+  async function load() { store.getAdhanMeta().then((m) => { ADM = m?.parts ? m : null; if (ADM && host.querySelector('#adUp')) draw(); }).catch(() => {}); [CFG, W, DON, PLOTS, ARCH, LOG] = await Promise.all([store.getQasrCfg().catch(() => null), store.getWaqf().catch(() => null), store.getWaqfDon().catch(() => ({})), store.listPlots().catch(() => []), store.listWaqfArchive().catch(() => []), part === 'waqf' ? [] : store.listFxSince(new Date(Date.now() - 7 * D1).toISOString()).catch(() => [])]); CFG = { ...QASR_DEFAULT, ...(CFG || {}) }; LOG = (LOG || []).sort((a, b) => (b.at || '').localeCompare(a.at || '')); }
   const visHtml = (pre, c) => `<div class="qt-vis"><b class="small">من يرى هذه الميزة؟</b><div class="qs-opts">${[['all', '👥 الجميع'], ['some', '🎯 طلاب معيّنون'], ['none', '🚫 لا أحد']].map(([k, l]) => `<button type="button" data-${pre}vis="${k}" class="${(c.vis || 'none') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${c.vis === 'some' ? `<button type="button" class="btn sm" id="${pre}Pick">🎯 اختر الطلاب (${ar((c.pns || []).length)})</button>` : ''}</div>`;
   function pick(cur, done) {
@@ -582,6 +639,9 @@ export function mountQasrTeacher(host, ctx) {
         <label class="row small" style="gap:6px">الحد اليومي لكل طالب<select id="fxDaily">${[1, 2, 3, 4, 5, 7, 10].map((n) => `<option value="${n}" ${F.daily === n ? 'selected' : ''}>${ar(n)}</option>`).join('')}</select></label></div>
         <p class="small muted" style="margin:0">ويلقى كل زميل دعابة واحدة في اليوم من الشخص نفسه. والاحتفالات تلقائية: 🎆 فوق قصر الأول في الشرف (كل مساء)، و🔦 كشاف لصاحب أعلى همّة اليوم، و🌈 قوس قزح لمن تدرّب ٧ أيام متتالية، و🏳️ راية الصف الفائز، و✨ نجوم الختمة، ونوافذ مضيئة ليلاً لمن تدرّب اليوم، وزينة رمضان والعيد.</p>
         ${LOG.length ? `<details class="qs-more"><summary>📜 سجل الدعابات (آخر ٧ أيام: ${ar(LOG.length)})</summary><div class="qt-tbl"><table><thead><tr><th></th><th>من</th><th>إلى</th><th>متى</th><th></th></tr></thead><tbody>${LOG.slice(0, 80).map((x) => `<tr><td>${(FX_KINDS[x.kind] || {}).ic || ''}${x.kind === 'balloon' ? ` <small>${esc(FX_MSGS[x.msg] || '')}</small>` : ''}</td><td>${esc(x.fromName || '')}</td><td>${esc(x.toName || '')}</td><td class="num">${esc(riyadhDay(new Date(x.at)))}</td><td><button type="button" class="btn sm ghost" data-fxdel="${esc(x.id)}">🗑</button></td></tr>`).join('')}</tbody></table></div></details>` : ''}</div>
+      <div class="lim-box stack" style="gap:8px"><b>🕌 صوت الأذان في الأرض</b>
+        <p class="small muted" style="margin:0">عند وقت الصلاة بتوقيت البحرين يتجه المصلّون في الأرض إلى وسطها، ويُسمع الأذان لمن كانت الخريطة أمامه (يستطيع الطالب كتمه). ارفع ملف الأذان (MP3، حتى ٢٫٥ ميغابايت).</p>
+        <div class="row" style="gap:8px;flex-wrap:wrap"><input type="file" id="adF" accept="audio/*" hidden><button type="button" class="btn sm" id="adUp">⬆️ ${ADM?.parts ? 'غيّر الملف' : 'ارفع ملف الأذان'}</button>${ADM?.parts ? `<button type="button" class="btn sm" id="adPl">▶ اسمع</button><button type="button" class="btn sm ghost" id="adDel">🗑 احذف</button><span class="small muted">✓ مرفوع (${ar(ADM.kb || 0)} ك.ب)</span>` : '<span class="small muted">لم يُرفع بعد</span>'}</div></div>
       ${PLOTS.length ? `<details class="qs-more"><summary>📋 القصور (${ar(PLOTS.length)})</summary><div class="qt-tbl"><table><thead><tr><th>الطالب</th><th>الصف</th><th>المرحلة</th><th>❤</th><th></th></tr></thead><tbody>${PLOTS.slice().sort((a, b) => (b.lv || 0) - (a.lv || 0)).map((p) => `<tr><td>${esc(p.name)}${p.main ? ' <small>(توسعة)</small>' : ''}</td><td>${esc(clsName(p.classId))}</td><td>${p.main ? `${ar(p.ext || 0)}/٤` : `${ar(p.lv || 0)}/١٢`}</td><td>${ar(Object.keys(p.likes || {}).length)}</td><td><button type="button" class="btn sm danger" data-free="${esc(p.id)}">إخلاء</button></td></tr>`).join('')}</tbody></table></div></details>` : ''}
     </div>`}${part === 'qasr' ? '' : `
     <div class="card stack" id="qtW">
@@ -628,6 +688,16 @@ export function mountQasrTeacher(host, ctx) {
   }
   function wireQ(q) {
     const fx = (patch) => { CFG.fx = { ...fxCfg(CFG), ...patch }; saveCfg(); };
+    const af = q.querySelector('#adF');
+    q.querySelector('#adUp').onclick = () => af.click();
+    af.onchange = async () => {
+      const f = af.files?.[0]; if (!f) return;
+      if (f.size > 2.6e6) return toast('الملف كبير، والحد نحو ٢٫٥ ميغابايت. اختر نسخة أقصر أو أصغر.');
+      toast('جارٍ الرفع…');
+      try { await store.setAdhan(f); ADM = await store.getAdhanMeta(); toast('🕌 رُفع الأذان ✓'); draw(); } catch (e) { toast('تعذّر الرفع: ' + (e.code || e.message)); }
+    };
+    const ap = q.querySelector('#adPl'); if (ap) ap.onclick = async () => { const a = await store.getAdhan().catch(() => null); if (!a) return; const au = new Audio(URL.createObjectURL(b64ToBlob(a.b64, a.type || 'audio/mpeg'))); au.play().catch(() => {}); ap.textContent = '⏸'; ap.onclick = () => { au.pause(); ap.textContent = '▶ اسمع'; ap.onclick = null; draw(); }; };
+    const ad = q.querySelector('#adDel'); if (ad) ad.onclick = async () => { try { await store.setAdhan(null); ADM = null; draw(); } catch (e) { toast('تعذّر: ' + (e.code || e.message)); } };
     q.querySelector('#fxOn').onchange = (e) => fx({ on: e.target.checked });
     q.querySelector('#fxPrice').onchange = (e) => fx({ price: +e.target.value });
     q.querySelector('#fxDaily').onchange = (e) => fx({ daily: +e.target.value });

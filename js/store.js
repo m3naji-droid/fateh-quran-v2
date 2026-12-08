@@ -345,6 +345,9 @@ const local = {
   async getExamCfg() { return LS.get('examCfg', null); },
   async getRankCfg() { return LS.get('rankCfg', null); },
   async getLockCfg() { return LS.get('lockCfg', null); },
+  async getAdhanMeta() { return LS.get('adhanMeta', null); },
+  async setAdhan(blob) { if (!blob) { LS.set('adhanMeta', null); LS.set('adhanB64', null); return; } const b64 = await blobToB64(blob); LS.set('adhanB64', b64); LS.set('adhanMeta', { parts: 1, type: blob.type, at: now(), kb: Math.round(blob.size / 1024) }); },
+  async getAdhan() { const m = LS.get('adhanMeta', null), b = LS.get('adhanB64', null); return m && b ? { b64: b, type: m.type } : null; },
   async setLockCfg(c) { LS.set('lockCfg', { ...c, at: now() }); },
   async getLockImg() { return LS.get('lockImg', null); },
   async setLockImg(x) { LS.set('lockImg', x); },
@@ -935,6 +938,16 @@ async function makeCloud() {
     // 🕌 المحراب
     async getMihrabCfg() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'mihrabCfg')); return d.exists() ? d.data() : null; },
     // 🎓 اختبرني: exams/{id} وتسجيلات كل سؤال في exams/{id}/audio/q{i}_p{k}
+    // 🕌 صوت الأذان في أرض المقرأة: leaderboard/adhanMeta وأجزاؤه leaderboard/adhan_p{k}
+    async getAdhanMeta() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'adhanMeta')); return d.exists() ? d.data() : null; },
+    async setAdhan(blob) {
+      if (!blob) { await setDoc(doc(db, 'leaderboard', 'adhanMeta'), { parts: 0, at: now() }); return; }
+      const b64 = await blobToB64(blob), P = 900000, n = Math.ceil(b64.length / P);
+      if (n > 4) throw new Error('الملف كبير، والحد نحو ٢٫٥ ميغابايت');
+      for (let k = 0; k < n; k++) await setDoc(doc(db, 'leaderboard', 'adhan_p' + k), { b64: b64.slice(k * P, (k + 1) * P) });
+      await setDoc(doc(db, 'leaderboard', 'adhanMeta'), { parts: n, type: blob.type, at: now(), kb: Math.round(blob.size / 1024) });
+    },
+    async getAdhan() { const m = await this.getAdhanMeta(); if (!m?.parts) return null; let b64 = ''; for (let k = 0; k < m.parts; k++) { const d = await getDoc(doc(db, 'leaderboard', 'adhan_p' + k)); b64 += d.exists() ? d.data().b64 : ''; } return { b64, type: m.type, at: m.at }; },
     async getLockCfg() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'lockCfg')); return d.exists() ? d.data() : null; },
     async setLockCfg(c) { await setDoc(doc(db, 'leaderboard', 'lockCfg'), { ...c, at: now() }); },
     async getLockImg() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'lockImg')); return d.exists() ? d.data() : null; },

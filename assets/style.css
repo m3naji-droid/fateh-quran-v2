@@ -2543,3 +2543,7 @@ html.car-on, html.car-on body { overflow: hidden; }
 .lk-days{display:flex;flex-wrap:wrap;gap:4px}.lk-days button{font:inherit;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--line);background:transparent;cursor:pointer;color:inherit}
 .lk-days button.on{background:#0f5c46;color:#fff;border-color:#0f5c46}
 .lk-duas{display:flex;flex-direction:column;gap:6px;margin:6px 0;font-size:13.5px;line-height:1.8}
+/* 🏷️ أسماء الخريطة تختفي بعد ١٠ ثوانٍ */
+.q3-lbls .q3-l{transition:opacity .8s}
+.q3-lbls.hid .q3-l:not(.fx){opacity:0;pointer-events:none}
+.q3-b.on{background:#ffd666;color:#3b2604}
