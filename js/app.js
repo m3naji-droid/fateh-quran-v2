@@ -55,7 +55,7 @@ function voiceWk(v) {
 /* ---- إعلانات غنية: ألبوم صور، ورسالة صوتية، وزر ينقل الطالب ---- */
 /* أقسام المعلم: [المفتاح، الاسم، الرمز، رئيسي في شريط الجوال] */
 const TNAV = [['home', 'لوحة اليوم', '🏠', 1], ['subs', 'الواجبات والتسليم', '📥', 1], ['watch', 'المتابعة', '👀', 1], ['honor', 'لوحة الشرف', '🏆', 1],
-  ['comp', 'التحديات والمسابقات', '⚔️'], ['shop', 'المتجر والمكافآت', '🛍️'], ['qasr', 'أرض المقرأة', '🏰'], ['waqf', 'وقف المقرأة', '🕌'], ['car', 'وضع السيارة', '🚗'], ['mihrab', 'المحراب', '🎧'], ['goals', 'الأهداف والرفيق', '🎯'], ['exams', 'اختبرني', '🎓'], ['files', 'الملفات', '📁'],
+  ['comp', 'التحديات والمسابقات', '⚔️'], ['shop', 'المتجر والمكافآت', '🛍️'], ['qasr', 'أرض المقرأة', '🏰'], ['waqf', 'وقف المقرأة', '🕌'], ['car', 'وضع السيارة', '🚗'], ['mihrab', 'المحراب', '🎧'], ['goals', 'الأهداف والرفيق', '🎯'], ['exams', 'اختبرني', '🎓'], ['lock', 'وضع الاختبارات', '🔒'], ['files', 'الملفات', '📁'],
   ['ann', 'الإعلانات', '📢'], ['fb', 'رأيك يهمنا', '💬'], ['reports', 'التقارير', '📊'], ['settings', 'الإعدادات', '⚙️']];
 /* أقسام «الواجبات والتسليم» الداخلية: [المفتاح، الاسم، الرمز] */
 const TSUB = [['subs', 'التسليمات', '📥'], ['tasks', 'الواجبات', '📝'], ['people', 'الصفوف والطلاب', '👥'], ['errors', 'الأخطاء والدرجات', '🎯'], ['iqra', 'اقرأ وارتقِ', '📖'], ['play', 'العب وتعلّم', '🎮']];
@@ -906,10 +906,12 @@ function cheerHtml(score10, { who = 'auto' } = {}) {
 const riyadhDay = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(d);
 const addDays = (day, n) => { const d = new Date(day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 /** طول السلسلة: الأيام المتتالية حتى اليوم (أو حتى أمس إن لم ينشط اليوم بعد) */
+/** أيام «وضع الاختبارات»: لا تقطع السلسلة (تُتجاوز ولا تُحسب) */
+let LOCKD = new Set();
 function streakOf(days) {
   const today = riyadhDay();
-  let d = days.has(today) ? today : addDays(today, -1), n = 0;
-  while (days.has(d)) { n++; d = addDays(d, -1); }
+  let d = days.has(today) || LOCKD.has(today) ? today : addDays(today, -1), n = 0;
+  for (let k = 0; k < 4000; k++) { if (days.has(d)) n++; else if (!LOCKD.has(d)) break; d = addDays(d, -1); }
   return { days: n, today: days.has(today), start: addDays(d, 1) };
 }
 const STREAK_MILESTONES = [[30, '🏆 شهر كامل!', 'ثلاثون يوماً متتالية مع القرآن. هذا ثبات الكبار، بارك الله فيك وجعله حجة لك.'], [14, '🌟 أسبوعان متتاليان!', 'أربعة عشر يوماً بلا انقطاع. أنت تبني عادة عظيمة، فواصل.'], [7, '🔥 أسبوع كامل!', 'سبعة أيام متتالية مع القرآن. «أحب الأعمال إلى الله أدومها وإن قلّ».']];
@@ -2532,6 +2534,7 @@ function viewStudent(app) {
     if (tab === 'iqra' && !iqraOn) tab = 'tasks';
     if (tab === 'qasr' && !qasrOn) tab = 'tasks';
     if (tab === 'play' && !playOn) tab = 'tasks';
+    if (lockGate()) return; // 🔒 وضع الاختبارات
     if (tab !== HB.pg) { if (HB.pg === 'practice') practiceSummary(); HB.pg = tab; hbBeat(false); }
     const cls = data.classes.find((c) => c.id === me.classId);
     const graded = data.subs.filter((x) => x.percent != null);
@@ -2557,7 +2560,7 @@ function viewStudent(app) {
         <span class="rw-kpi-ic" aria-hidden="true">🏅</span><span class="rw-kpi-tx"><b>خزانتي</b><small>${nAch ? `${ar(nAch)} ${nAch === 1 ? 'وسام' : 'أوسمة'}` : 'لا أوسمة بعد'} · ${nOwn ? `${ar(nOwn)} من المتجر` : 'المتجر بانتظارك 🛍️'}</small></span>
         <span class="rw-kpi-c">🪙 ${ar(myCoins())}</span><span class="rw-kpi-go" aria-hidden="true">←</span></button>`; })() : ''}
       ${tab === 'tasks' ? (isGuest() ? '' : '<div id="cdMonth"></div>') + '<div id="onStu" class="on-stu" hidden></div><div id="voiceStu"></div>' : ''}
-      <div id="boostBar"></div><div id="regBar"></div><div id="heroBar"></div><div id="seasonBar"></div><div id="annBar"></div><div id="chBar"></div><div id="khBar"></div><div id="aodStu"></div>${tab === 'tasks' ? '<div class="sp-wrap"><div id="prTileW"></div><div id="spTileW"></div></div>' : ''}
+      <div id="lockBar"></div><div id="boostBar"></div><div id="regBar"></div><div id="heroBar"></div><div id="seasonBar"></div><div id="annBar"></div><div id="chBar"></div><div id="khBar"></div><div id="aodStu"></div>${tab === 'tasks' ? '<div class="sp-wrap"><div id="prTileW"></div><div id="spTileW"></div></div>' : ''}
       <div class="tabs" role="tablist">
         ${[['tasks', isGuest() ? '🏠 الرئيسية' : 'واجباتي'], ['practice', 'تدريب حر'], ['mushaf', 'مصحفي'], ['honor', isGuest() ? '⚔️ التحديات والقوائم' : 'لوحة الشرف'], ...(heroT ? [['heroes', '🏆 الأبطال']] : []), ...(iqraOn ? [['iqra', '📖 اقرأ وارتقِ']] : []), ...(playOn ? [['play', '🎮 العب وتعلّم']] : []), ...(qasrOn ? [['qasr', '🏰 أرض المقرأة']] : []), ['rewards', `🏅 خزانتي${RW ? ` · 🪙 ${ar(myCoins())}` : ''}`], ['history', 'سجل التسميع'], ['notebook', 'دفتر الأخطاء']].map(([k, l]) => `<button type="button" data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}
       </div>
@@ -2567,7 +2570,7 @@ function viewStudent(app) {
     paintFbCta();
     $('#stOut', app).onclick = async () => { await disablePush().catch(() => {}); offNotifs?.(); await store.signOut(); session.set(null); render(); };
     $('#stBell', app).onclick = openBell;
-    paintBell(); paintAnnBar(); paintChBar(); paintKhBar(); paintSeason(); paintHeroBar(); paintBoost(); paintRegBar(); paintFeat(); paintGB();
+    paintLockBar(); paintBell(); paintAnnBar(); paintChBar(); paintKhBar(); paintSeason(); paintHeroBar(); paintBoost(); paintRegBar(); paintFeat(); paintGB();
     if (tab === 'tasks') mountAyahOfDay($('#aodStu', app), { compact: true });
     if (tab === 'tasks') {
       mountIssueTile($('#spTileW', app), { me, cls, store, openModal, closeModal, toast });
@@ -3286,6 +3289,102 @@ function viewStudent(app) {
     });
   }
   /* --- 🕌 المحراب --- */
+  /* 🔒 وضع الاختبارات */
+  let LK = null, LKM = null, lockSelf = false, lockTick = null, lockDua = null;
+  const lkUseK = 'lockUse_' + me.id;
+  const lkUsed = () => { const u = pref.get(lkUseK, null); return u && u.d === riyadhDay() ? u.sec : 0; };
+  const lkLeft = () => Math.max(0, (LK?.selfMin || 0) * 60 - lkUsed());
+  try { const c0 = pref.get('lockCfg', null); if (c0) { LK = c0; } } catch {}
+  import('./lock.js').then(async (m) => {
+    LKM = m;
+    const apply = (c) => { LK = m.lockCfg(c); pref.set('lockCfg', LK); LOCKD = m.lockFor(LK, me.id, me.classId) ? m.lockDays(LK) : new Set(); };
+    if (LK) apply(LK);
+    try { apply(await store.getLockCfg()); } catch {}
+    if (lockNow() && !exView) draw(); else paintLockBar();
+    lockTick = setInterval(() => { if (session.get()?.student?.id !== me.id) { clearInterval(lockTick); return; } lockLoop(); }, 15000);
+  }).catch((e) => console.warn('lock', e));
+  /** هل يُقفل الآن؟ */
+  function lockNow() {
+    if (!LKM || !LK || isGuest() || !LKM.lockFor(LK, me.id, me.classId)) return null;
+    const st = LKM.lockState(LK);
+    if (!st.active || st.open) return null;
+    return st;
+  }
+  function lockGate() {
+    const st = lockNow();
+    if (!st) return false;
+    if (lockSelf && lkLeft() > 0) return false;
+    if (st.play && tab === 'play' && playOn) return false; // «العب وتعلّم» مفتوح بلا حد قبل اختبار التربية الإسلامية
+    lockSelf = false;
+    paintLock(st);
+    return true;
+  }
+  /** كل ١٥ ثانية: يعدّ وقت الفتح الذاتي، ويقفل أو يفتح عند تغيّر الحال */
+  let lkLast = 0, lkWas = null;
+  function lockLoop() {
+    const st = lockNow(), now = Date.now();
+    if (st && lockSelf && document.visibilityState === 'visible') {
+      const d = riyadhDay(), sec = lkUsed() + Math.min(30, Math.round((now - (lkLast || now)) / 1000));
+      pref.set(lkUseK, { d, sec });
+    }
+    lkLast = now;
+    const onLock = !!app.querySelector('.lk-page'), recNow = !!app.querySelector('#rcMic.rec, .rec-on');
+    if (st && lockSelf && lkLeft() <= 0 && !recNow) { lockSelf = false; toast('⏳ انتهى وقتك اليوم، وفقك الله في مذاكرتك'); draw(); return; }
+    const key = st ? 'L' + (st.play ? 'p' : '') : 'O';
+    if (lkWas && key !== lkWas && !recNow && !exView) { if (!st && onLock) draw(); else if (st && !onLock && !lockSelf && !(st.play && tab === 'play')) draw(); }
+    lkWas = key;
+    if (onLock) paintLockCount(st);
+    paintLockBar();
+  }
+  function paintLockCount(st) {
+    const el = app.querySelector('#lkNext'); if (!el || !LKM) return;
+    el.innerHTML = st?.next ? `<span>تُفتح المقرأة بعد</span><b>${LKM.leftTxt(st.next - Date.now())}</b><small>${LKM.whenTxt(st.next)} إلى ${LKM.timeTxt(st.nextEnd)}</small>` : `<span>تعود المقرأة بعد انتهاء الاختبارات</span><b>${st?.end ? LKM.leftTxt(st.end - Date.now()) : ''}</b>`;
+  }
+  /** شريط أعلى الصفحة وقت الفتح */
+  function paintLockBar() {
+    const el = app.querySelector('#lockBar'); if (!el) return;
+    if (!LKM || !LK || isGuest() || !LKM.lockFor(LK, me.id, me.classId)) { el.innerHTML = ''; return; }
+    const st = LKM.lockState(LK);
+    if (!st.active) { el.innerHTML = ''; return; }
+    el.innerHTML = st.open ? `<div class="lk-bar ok">🔓 المقرأة مفتوحة حتى ${LKM.whenTxt(st.openEnd)}، وفقك الله في اختباراتك</div>`
+      : lockSelf ? `<div class="lk-bar">⏳ بقي من وقتك اليوم ${LKM.leftTxt(lkLeft() * 1000)}، فركّز على مراجعتك <button type="button" class="btn sm ghost" id="lkBack">🔒 أغلق الآن</button></div>`
+        : st.play && tab === 'play' ? `<div class="lk-bar ok">🎮 «العب وتعلّم» مفتوح لمراجعة ${esc(st.play.subj)} حتى ${LKM.whenTxt(st.play.until)} <button type="button" class="btn sm ghost" id="lkBack">↩ رجوع</button></div>` : '';
+    const b = el.querySelector('#lkBack'); if (b) b.onclick = () => { lockSelf = false; tab = 'tasks'; draw(); };
+  }
+  function paintLock(st) {
+    const c = LK, M = LKM, L = M.duaList(c);
+    if (lockDua == null) lockDua = M.duaOfDay(c);
+    const ex = c.exams.filter((e) => e.d && M.examAt(e) > Date.now() - 864e5).sort((a, b) => M.examAt(a) - M.examAt(b));
+    const left = lkLeft(), used = lkUsed();
+    app.innerHTML = `<div class="lk-page">
+      <div class="lk-top"><div class="lk-ic">🔒</div><h1>المقرأة في استراحة الاختبارات</h1><p>${esc(c.msg || 'وفقك الله يا بطل، ذاكر بهمّة ونلقاك قريباً بإذن الله.')}</p></div>
+      <div class="lk-next" id="lkNext"></div>
+      ${st.play && playOn ? `<button type="button" class="lk-play" id="lkPlay"><b>🎮 العب وتعلّم بلا حدّ</b><small>مراجعة لاختبار ${esc(st.play.subj)}، مفتوح حتى ${M.whenTxt(st.play.until)}</small></button>` : ''}
+      ${c.selfMin > 0 ? `<div class="lk-self"><div><b>🔓 تحتاج المقرأة الآن؟</b><small>${left > 0 ? `بقي لك اليوم ${M.leftTxt(left * 1000)} من ${M.leftTxt(c.selfMin * 60e3)}` : 'انتهى وقتك اليوم، ويتجدد غداً'}</small></div>${left > 0 ? `<button type="button" class="btn sm" id="lkSelf">افتح</button>` : ''}</div>` : ''}
+      ${ex.length || c.img ? `<div class="lk-card"><b>📅 جدول الاختبارات</b>${c.img ? '<button type="button" class="lk-img" id="lkImg"><span>جارٍ تحميل الصورة…</span></button>' : ''}
+        ${ex.length ? `<ul class="lk-ex">${ex.map((e) => { const dl = M.dayLabel(e.d); return `<li class="${dl === 'اليوم' || dl === 'غداً' ? 'soon' : ''}"><b>${esc(dl)}</b><span>${esc(e.subj)}</span>${e.play ? '<em>🎮</em>' : ''}</li>`; }).join('')}</ul>` : ''}</div>` : ''}
+      <div class="lk-dua"><span>🤲 دعاء اليوم</span><p id="lkDuaT">${esc(L[lockDua % L.length].t)}</p><small id="lkDuaS">${esc(L[lockDua % L.length].src || '')}</small>
+        <div class="row" style="gap:8px;justify-content:center"><button type="button" class="btn sm ghost" id="lkDuaN">الدعاء التالي</button><button type="button" class="btn sm ghost" id="lkAmeen">آمين 🤍</button></div></div>
+      <p class="lk-note">🔥 سلسلة أيامك ونقاطك محفوظة، ولا تتأثر بالاستراحة.</p>
+      <button type="button" class="btn sm ghost" id="lkOut" style="align-self:center">تسجيل الخروج</button></div>`;
+    paintLockCount(st);
+    app.querySelector('#lkOut').onclick = async () => { await disablePush().catch(() => {}); offNotifs?.(); await store.signOut(); session.set(null); render(); };
+    app.querySelector('#lkDuaN').onclick = () => { lockDua = (lockDua + 1) % L.length; app.querySelector('#lkDuaT').textContent = L[lockDua].t; app.querySelector('#lkDuaS').textContent = L[lockDua].src || ''; };
+    app.querySelector('#lkAmeen').onclick = (e) => { e.currentTarget.textContent = '🤍 تقبّل الله'; e.currentTarget.disabled = true; };
+    const pl = app.querySelector('#lkPlay'); if (pl) pl.onclick = () => { tab = 'play'; draw(); };
+    const sf = app.querySelector('#lkSelf');
+    if (sf) sf.onclick = async () => {
+      if (!(await confirmBox(`لديك ${M.leftTxt(c.selfMin * 60e3)} فقط طوال اليوم، فلتركّز على مراجعتك ودروسك. يُحسب الوقت ما دامت المقرأة مفتوحة أمامك، وبقي لك ${M.leftTxt(lkLeft() * 1000)}.`, 'افتح'))) return;
+      lockSelf = true; lkLast = Date.now(); draw();
+    };
+    const ib = app.querySelector('#lkImg');
+    if (ib) store.getLockImg().then((x) => {
+      if (!x?.b64) { ib.remove(); return; }
+      const blob = b64ToBlob(x.b64, x.type || 'image/jpeg'), u = URL.createObjectURL(blob);
+      ib.innerHTML = `<img src="${u}" alt="جدول الاختبارات">`; ib.onclick = () => openLightbox(blob, 'جدول الاختبارات');
+    }).catch(() => ib.remove());
+  }
+
   /* 🎓 اختبرني */
   let exView = null;
   async function loadExamS() {
@@ -3932,7 +4031,7 @@ function viewTeacher(app) {
       }
     }
     if (tab !== 'home') { const h = $('#tHero', app); if (h) h.innerHTML = ''; }
-    ({ home: drawHome, subs: drawSubs, watch: drawWatch, tasks: drawTasks, people: drawPeople, ann: drawAnn, errors: drawErrors, honor: drawHonorT, comp: drawCompT, shop: drawShopTab, qasr: drawQasrTab, waqf: drawWaqfTab, car: drawCarTab, mihrab: drawMihrabTab, goals: drawGoalsTab, exams: drawExamsTab, files: drawFilesTab, iqra: drawIqraT, play: drawPlayT, fb: drawFb, reports: drawReports, settings: drawSettings })[tab](body);
+    ({ home: drawHome, subs: drawSubs, watch: drawWatch, tasks: drawTasks, people: drawPeople, ann: drawAnn, errors: drawErrors, honor: drawHonorT, comp: drawCompT, shop: drawShopTab, qasr: drawQasrTab, waqf: drawWaqfTab, car: drawCarTab, mihrab: drawMihrabTab, goals: drawGoalsTab, exams: drawExamsTab, lock: drawLockTab, files: drawFilesTab, iqra: drawIqraT, play: drawPlayT, fb: drawFb, reports: drawReports, settings: drawSettings })[tab](body);
     sectionize(body);
   }
 
@@ -5989,6 +6088,72 @@ function viewTeacher(app) {
     if (!GMT) await loadGoalsT();
     drawGoalsT($('#goT', body)); drawBuddyT($('#buT', body));
   }
+  /* 🔒 وضع الاختبارات */
+  async function drawLockTab(body) {
+    body.innerHTML = '<div class="loading">…</div>';
+    const M = await import('./lock.js');
+    let c;
+    try { c = M.lockCfg(await store.getLockCfg()); } catch (e) { body.innerHTML = `<div class="notice">تعذّر التحميل: ${esc(e.code || e.message)}</div>`; return; }
+    const st = M.lockState(c), dIn = (v) => `<input type="date" value="${esc(v || '')}">`, tIn = (v) => `<input type="time" value="${esc(v || '')}" step="300">`;
+    const opRow = (o) => `<div class="lk-row" data-op><div class="lk-days">${M.DAYS.map((d, i) => `<button type="button" data-dw="${i}" class="${(o.days || []).includes(i) ? 'on' : ''}">${d}</button>`).join('')}</div><div class="row" style="gap:6px">من ${tIn(o.s)} إلى ${tIn(o.e)}<button type="button" class="btn sm ghost" data-del>🗑</button></div></div>`;
+    const dtRow = (o) => `<div class="lk-row row" data-dt style="gap:6px">${dIn(o.d)} من ${tIn(o.s)} إلى ${tIn(o.e)}<button type="button" class="btn sm ghost" data-del>🗑</button></div>`;
+    const exRow = (o) => `<div class="lk-row row" data-ex style="gap:6px;flex-wrap:wrap"><input type="text" placeholder="المادة" value="${esc(o.subj || '')}" style="flex:1 1 120px" data-subj>${dIn(o.d)}${tIn(o.t || '08:00')}<label class="small row" style="gap:4px" title="«العب وتعلّم» بلا حد من نهاية الاختبار السابق حتى موعد هذا الاختبار"><input type="checkbox" data-play ${o.play ? 'checked' : ''}>🎮 بلا حد</label><button type="button" class="btn sm ghost" data-del>🗑</button></div>`;
+    const stTxt = !c.from || !c.to || c.mode === 'none' ? 'غير مفعّل' : !st.active ? (Date.now() < Date.parse(c.from + 'T00:00:00+03:00') ? `يبدأ ${M.dayLabel(c.from)}` : 'انتهت فترته') : st.open ? `🔓 مفتوح الآن حتى ${M.whenTxt(st.openEnd)}` : `🔒 مقفل الآن${st.next ? `، ويُفتح ${M.whenTxt(st.next)}` : ''}`;
+    body.innerHTML = `<div class="card stack car-adm lk-adm" style="gap:12px">
+      <h2 style="margin:0">🔒 وضع الاختبارات</h2>
+      <p class="small muted" style="margin:0">تُقفل المقرأة في فترة الاختبارات المدرسية، ويرى الطالب جدول اختباراته وأدعية وعدّاداً لموعد الفتح. وتُفتح في الأوقات التي تحددها، ويستطيع الطالب فتحها بنفسه دقائق محدودة كل يوم. وسلسلة أيامه لا تنقطع في هذه الفترة.</p>
+      <div class="notice">الحال: <b>${stTxt}</b></div>
+      ${visChips(c, 'lkv')}
+      <p class="small muted" style="margin:0">💡 لتجربته اختر «طلاب محددون» ثم حسابك التجريبي فقط.</p>
+      <div class="row" style="gap:10px;flex-wrap:wrap"><label class="field">من<input type="date" id="lkFrom" value="${esc(c.from)}"></label><label class="field">إلى<input type="date" id="lkTo" value="${esc(c.to)}"></label>
+        <label class="field">يفتحها الطالب بنفسه (دقيقة يومياً)<input type="number" id="lkSelfM" min="0" max="240" step="5" value="${c.selfMin}"></label></div>
+      <label class="field">رسالة للطلاب<input id="lkMsg" maxlength="160" value="${esc(c.msg)}" placeholder="وفقك الله يا بطل، ذاكر بهمّة ونلقاك قريباً بإذن الله."></label>
+      <div><b>⏰ أوقات الفتح كل أسبوع</b><div id="lkOps">${c.opens.map(opRow).join('')}</div><button type="button" class="btn sm" id="lkAddOp">+ وقت أسبوعي</button></div>
+      <div><b>📌 فتح في تاريخ محدد</b><div id="lkDts">${c.dates.map(dtRow).join('')}</div><button type="button" class="btn sm" id="lkAddDt">+ تاريخ</button></div>
+      <div><b>📅 جدول الاختبارات</b><p class="small muted" style="margin:2px 0 6px">اكتب المادة وموعدها. علامة 🎮 تفتح «العب وتعلّم» بلا حد من نهاية الاختبار السابق حتى موعد هذه المادة بالضبط، وتُعلَّم تلقائياً للتربية الإسلامية.</p><div id="lkExs">${c.exams.map(exRow).join('')}</div><button type="button" class="btn sm" id="lkAddEx">+ مادة</button></div>
+      <div><b>🖼️ صورة الجدول</b><div class="row" style="gap:8px;margin-top:6px"><input type="file" id="lkImgF" accept="image/*" hidden><button type="button" class="btn sm" id="lkImgB">${c.img ? 'غيّر الصورة' : 'ارفع صورة'}</button>${c.img ? '<button type="button" class="btn sm ghost" id="lkImgD">احذفها</button>' : ''}<span class="small muted" id="lkImgS">${c.img ? '✓ مرفوعة' : ''}</span></div></div>
+      <div><b>🤲 الأدعية</b><div class="lk-duas">${M.DUAS.map((d, i) => `<label><input type="checkbox" data-du="${i}" ${c.duas.includes(i) ? 'checked' : ''}> ${esc(d.t)} <small class="muted">(${esc(d.src)})</small></label>`).join('')}</div>
+        <label class="field">أدعية من عندك (دعاء في كل سطر)<textarea id="lkCus" rows="3">${esc(c.custom.join('\n'))}</textarea></label></div>
+      <div class="row" style="gap:8px"><button type="button" class="btn primary" id="lkSave">💾 احفظ</button><button type="button" class="btn ghost" id="lkOff">إيقاف وضع الاختبارات</button></div>
+    </div>`;
+    let collect = null;
+    wireVis(body, c, 'lkv', async () => { try { await store.setLockCfg(collect()); toast('حُفظ ✓'); } catch (e) { toast('تعذّر الحفظ: ' + (e.code || e.message)); } drawLockTab(body); }, 'من يظهر لديه القفل؟');
+    const wireRows = (h) => { $$('[data-del]', h).forEach((b) => (b.onclick = () => b.closest('.lk-row').remove())); $$('[data-dw]', h).forEach((b) => (b.onclick = () => b.classList.toggle('on'))); $$('[data-subj]', h).forEach((i) => (i.oninput = () => { if (M.isRelig(i.value)) i.closest('.lk-row').querySelector('[data-play]').checked = true; })); };
+    wireRows(body);
+    const add = (id, html) => { const h = $(id, body); h.insertAdjacentHTML('beforeend', html); wireRows(h.lastElementChild.parentElement); };
+    $('#lkAddOp', body).onclick = () => add('#lkOps', opRow({ days: [], s: '16:00', e: '21:00' }));
+    $('#lkAddDt', body).onclick = () => add('#lkDts', dtRow({ d: '', s: '16:00', e: '21:00' }));
+    $('#lkAddEx', body).onclick = () => add('#lkExs', exRow({ t: '08:00' }));
+    collect = () => {
+      const T = (r, k) => $$('input[type=time]', r)[k]?.value || '';
+      return {
+        mode: c.mode, pns: c.pns, classes: c.classes,
+        from: $('#lkFrom', body).value, to: $('#lkTo', body).value, msg: $('#lkMsg', body).value.trim(), selfMin: Math.max(0, +$('#lkSelfM', body).value || 0),
+        opens: $$('[data-op]', body).map((r) => ({ days: $$('[data-dw].on', r).map((b) => +b.dataset.dw), s: T(r, 0), e: T(r, 1) })).filter((o) => o.days.length && o.s && o.e),
+        dates: $$('[data-dt]', body).map((r) => ({ d: $('input[type=date]', r).value, s: T(r, 0), e: T(r, 1) })).filter((o) => o.d && o.s && o.e),
+        exams: $$('[data-ex]', body).map((r) => ({ subj: $('[data-subj]', r).value.trim(), d: $('input[type=date]', r).value, t: T(r, 0) || '08:00', play: $('[data-play]', r).checked })).filter((o) => o.subj && o.d),
+        duas: $$('[data-du]', body).filter((i) => i.checked).map((i) => +i.dataset.du), custom: $('#lkCus', body).value.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 20),
+        img: !!c.img, preN: c.preN,
+      };
+    };
+    $('#lkSave', body).onclick = async () => {
+      const x = collect();
+      if (x.mode !== 'none' && (!x.from || !x.to || x.to < x.from)) return toast('حدد تاريخ البداية والنهاية.');
+      try { await store.setLockCfg(x); toast('حُفظ ✓'); drawLockTab(body); } catch (e) { toast('تعذّر الحفظ: ' + (e.code || e.message)); }
+    };
+    $('#lkOff', body).onclick = async () => { if (!(await confirmBox('إيقاف وضع الاختبارات وفتح المقرأة للجميع؟', 'أوقف'))) return; try { await store.setLockCfg({ ...collect(), mode: 'none' }); toast('أُوقف ✓'); drawLockTab(body); } catch (e) { toast('تعذّر: ' + (e.code || e.message)); } };
+    const f = $('#lkImgF', body);
+    $('#lkImgB', body).onclick = () => f.click();
+    f.onchange = async () => {
+      const file = f.files?.[0]; if (!file) return;
+      $('#lkImgS', body).textContent = 'جارٍ الرفع…';
+      try { const { blob: b } = await compressImage(file); await store.setLockImg({ b64: await blobToB64(b), type: b.type || 'image/jpeg' }); await store.setLockCfg({ ...collect(), img: true }); toast('رُفعت الصورة ✓'); drawLockTab(body); }
+      catch (e) { $('#lkImgS', body).textContent = ''; toast('تعذّر الرفع: ' + (e.code || e.message)); }
+    };
+    const d = $('#lkImgD', body);
+    if (d) d.onclick = async () => { try { await store.setLockImg(null); await store.setLockCfg({ ...collect(), img: false }); drawLockTab(body); } catch (e) { toast('تعذّر: ' + (e.code || e.message)); } };
+  }
+
   /* 🎓 اختبرني */
   let EXC = null, EXU = null;
   const examBonus = () => (D.exams || []).filter((x) => x.status === 'graded' && x.paidP).map((x) => ({ pn: x.pn, bonus: x.paidP, createdAt: x.gradedAt }));
