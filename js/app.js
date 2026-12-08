@@ -5873,14 +5873,15 @@ function viewTeacher(app) {
     const data = rows.map(({ s, r }) => {
       const base = { 'الترتيب': r, 'الطالب': s.name, 'الرقم': s.id, 'الصف': className(s.classId) };
       if (kind === 'hm') { const H = (D.himma || []).filter((h) => h.pn === s.id && (!per || (h.d || '').startsWith(per))); return { ...base, 'نقاط الهمة': H.reduce((k, h) => k + (h.hp || 0), 0), 'آيات صحيحة': H.reduce((k, h) => k + (h.ha || 0), 0), 'دقائق': H.reduce((k, h) => k + (h.hm || 0), 0), 'أيام النشاط': H.filter((h) => h.hp > 0).length }; }
+      if (kind === 'dv') { const x = full.lists.dv[st.p].all.find((y) => y.pn === s.id) || (D.duels || []).length; const Dv = (D.duels || []).filter((d) => d.status === 'done' && (d.a?.pn === s.id || d.b?.pn === s.id) && (!per || (d.end || d.at || '').startsWith(per))); const w = Dv.filter((d) => d[d.win]?.pn === s.id).length; return { ...base, 'الانتصارات': w, 'المبارزات': Dv.length, 'نسبة الفوز %': Dv.length ? Math.round((w / Dv.length) * 100) : '' }; }
       const L = (D.challenges || []).filter((c) => c.pns?.includes(s.id) && (!per || (c.createdAt || '').startsWith(per)));
       const wins = L.filter((c) => chWinner(c) === s.id).length; const x = chStats(s.id);
       return { ...base, 'الانتصارات': wins, 'التحديات': x?.played ?? '', 'نسبة الفوز %': x?.rate ?? '' };
     });
     if (!data.length) return toast('لا أحد في القائمة بعد.');
     const ws = XLSX.utils.json_to_sheet(data); ws['!cols'] = Object.keys(data[0]).map(() => ({ wch: 16 }));
-    const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] }; XLSX.utils.book_append_sheet(wb, ws, kind === 'ch' ? 'المتحدي الأكبر' : 'الهمة العالية');
-    XLSX.writeFile(wb, `${kind === 'ch' ? 'المتحدي-الأكبر' : 'الهمة-العالية'}-${per || 'الكل'}.xlsx`);
+    const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] }; XLSX.utils.book_append_sheet(wb, ws, kind === 'ch' ? 'المتحدي الأكبر' : kind === 'dv' ? 'متحدي المراجعة' : 'الهمة العالية');
+    XLSX.writeFile(wb, `${kind === 'ch' ? 'المتحدي-الأكبر' : kind === 'dv' ? 'متحدي-المراجعة' : 'الهمة-العالية'}-${per || 'الكل'}.xlsx`);
   }
   function drawNbCard(h) {
     if (!h) return;
@@ -5901,7 +5902,7 @@ function viewTeacher(app) {
     const cur = new Date().toISOString().slice(0, 7);
     // الأقسام بترتيب ثابت: شيخ المرحلة، التحدي الأكبر، تحدي الزملاء، صوت الأسبوع، المتجر، ثم البقية، والشهادات أخيراً
     body.innerHTML = `<div class="card stack" style="gap:10px;margin-bottom:16px"><h3>👑 شيخ المرحلة</h3><p class="small muted" style="margin:0">لوحة الشرف كما يراها الطلاب: شيخ المرحلة، وقارئ كل صف، وتحدي الصفوف.</p><div id="hbBoard"></div></div>
-      <div class="card stack" style="gap:10px;margin-bottom:16px"><h3>🗡️ التحدي الأكبر</h3><p class="small muted" style="margin:0">قائمتا «المتحدي الأكبر» و«صاحب الهمة العالية».</p><div id="lsT" class="lists-wrap"></div></div>
+      <div class="card stack" style="gap:10px;margin-bottom:16px"><h3>🗡️ التحدي الأكبر</h3><p class="small muted" style="margin:0">قوائم «المتحدي الأكبر» و«صاحب الهمة العالية» و«⚔️ متحدي المراجعة» (تظهر بعد أول مبارزة).</p><div id="lsT" class="lists-wrap"></div></div>
       <div class="card cr-launch" style="margin-bottom:16px"><div><h3 style="margin:0">📺 وضع عرض الفصل</h3><span class="small muted">لوحة الشرف بحركة احتفالية، وتحدي الصفوف، وآية اليوم، وأبطال الأسبوع على البروجكتر. تتبدل كل ١٥ ثانية، وتتنقل بالأسهم.</span></div>
         <div class="row"><select id="crScope" aria-label="لمن العرض؟"><option value="stage">المرحلة كلها (شيخ المرحلة)</option>${D.classes.map((c) => `<option value="${esc(c.id)}">${esc(c.name)} (قارئ الصف)</option>`).join('')}</select><button class="btn primary" type="button" id="crGo">▶ ابدأ العرض</button></div></div>
       <div class="card stack car-adm" style="gap:10px;margin-bottom:16px" id="nbCard"></div>
