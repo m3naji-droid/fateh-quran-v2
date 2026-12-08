@@ -161,6 +161,20 @@ service cloud.firestore {
         allow delete: if isTeacher();
       }
     }
+    // ⚔️ مبارزة الدروس: من في «العب وتعلّم» الآن (playOn/{pn})، والمبارزة الحية (duels/{id})
+    match /playOn/{pn} {
+      allow read: if signedIn();
+      allow write: if isStudent(pn) && request.resource.data.uid == request.auth.uid;
+      allow delete: if isTeacher();
+    }
+    match /duels/{id} {
+      allow read: if isTeacher() || (signedIn() && (resource.data.ua == request.auth.uid || resource.data.ub == request.auth.uid));
+      allow create: if signedIn() && request.resource.data.ua == request.auth.uid && isStudent(request.resource.data.a.pn)
+        && request.resource.data.status == 'invite' && request.resource.data.ub is string;
+      allow update: if (signedIn() && (resource.data.ua == request.auth.uid || resource.data.ub == request.auth.uid))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'st', 'ma', 'mb', 'ha', 'hb', 'win', 'sc', 'end', 'ff']);
+      allow delete: if isTeacher();
+    }
     // 🎓 اختبرني: يطلب الطالب (req) ويقبل المعلم (ok) ويضع الأسئلة، ثم يكتب الطالب إجاباته (run ← done)، ويعتمد المعلم (graded)
     match /exams/{id} {
       allow read: if isTeacher() || (signedIn() && resource.data.uid == request.auth.uid);

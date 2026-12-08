@@ -346,6 +346,15 @@ const local = {
   async getRankCfg() { return LS.get('rankCfg', null); },
   async getLockCfg() { return LS.get('lockCfg', null); },
   async getAdhanMeta() { return LS.get('adhanMeta', null); },
+  // ⚔️ مبارزة الدروس الحية (محلياً: localStorage مشترك بين نوافذ المتصفح، ومراقبة بالاستطلاع)
+  async setPlayOn(pn, v) { const m = LS.get('playOn', {}); m[pn] = { ...v, at: now() }; LS.set('playOn', m); },
+  async listPlayOn(since) { return Object.entries(LS.get('playOn', {})).filter(([, v]) => (v.at || '') >= since).map(([pn, v]) => ({ pn, ...v })); },
+  async addDuel(x) { const m = LS.get('duels', {}), id = uid(); m[id] = { ...x, ua: 'u' + x.a.pn, ub: 'u' + x.b.pn, at: now() }; LS.set('duels', m); return id; },
+  async saveDuel(id, patch) { const m = LS.get('duels', {}); if (!m[id]) return; const o = m[id]; Object.entries(patch).forEach(([k, v]) => { if (k.includes('.')) { const [a, b] = k.split('.'); o[a] = { ...(o[a] || {}), [b]: v }; } else o[k] = v; }); LS.set('duels', m); },
+  watchDuel(id, cb) { let last = ''; const f = () => { const v = LS.get('duels', {})[id]; const j = JSON.stringify(v || null); if (j !== last) { last = j; cb(v ? { id, ...v } : null); } }; f(); const t = setInterval(f, 250); return () => clearInterval(t); },
+  watchDuelInvites(pn, cb) { let last = ''; const f = () => { const L = Object.entries(LS.get('duels', {})).filter(([, v]) => v.b?.pn === pn && v.status === 'invite').map(([id, v]) => ({ id, ...v })); const j = JSON.stringify(L.map((x) => x.id)); if (j !== last) { last = j; cb(L); } }; f(); const t = setInterval(f, 700); return () => clearInterval(t); },
+  async listDuels() { return Object.entries(LS.get('duels', {})).map(([id, v]) => ({ id, ...v })); },
+  async delDuel(id) { const m = LS.get('duels', {}); delete m[id]; LS.set('duels', m); },
   async setAdhan(blob) { if (!blob) { LS.set('adhanMeta', null); LS.set('adhanB64', null); return; } const b64 = await blobToB64(blob); LS.set('adhanB64', b64); LS.set('adhanMeta', { parts: 1, type: blob.type, at: now(), kb: Math.round(blob.size / 1024) }); },
   async getAdhan() { const m = LS.get('adhanMeta', null), b = LS.get('adhanB64', null); return m && b ? { b64: b, type: m.type } : null; },
   async setLockCfg(c) { LS.set('lockCfg', { ...c, at: now() }); },
@@ -938,6 +947,15 @@ async function makeCloud() {
     // 🕌 المحراب
     async getMihrabCfg() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'mihrabCfg')); return d.exists() ? d.data() : null; },
     // 🎓 اختبرني: exams/{id} وتسجيلات كل سؤال في exams/{id}/audio/q{i}_p{k}
+    // ⚔️ مبارزة الدروس الحية: playOn/{pn} من في «العب وتعلّم» الآن، وduels/{id} المبارزة نفسها
+    async setPlayOn(pn, v) { await setDoc(doc(db, 'playOn', pn), { ...v, uid: auth.currentUser.uid, at: now() }); },
+    async listPlayOn(since) { await ensureAnon(); return (await getDocs(query(collection(db, 'playOn'), where('at', '>=', since)))).docs.map((d) => ({ pn: d.id, ...d.data() })); },
+    async addDuel(x) { const r = doc(collection(db, 'duels')); await setDoc(r, { ...x, ua: auth.currentUser.uid, at: now() }); return r.id; },
+    async saveDuel(id, patch) { await updateDoc(doc(db, 'duels', id), patch); },
+    watchDuel(id, cb) { return onSnapshot(doc(db, 'duels', id), (d) => cb(d.exists() ? { id: d.id, ...d.data() } : null), (e) => console.warn('duel watch', e)); },
+    watchDuelInvites(pn, cb) { return onSnapshot(query(collection(db, 'duels'), where('ub', '==', auth.currentUser.uid), where('status', '==', 'invite')), (s) => cb(s.docs.map((d) => ({ id: d.id, ...d.data() }))), (e) => console.warn('duel invites', e)); },
+    async listDuels() { await ensureAnon(); return (await getDocs(query(collection(db, 'duels'), where('status', '==', 'done')))).docs.map((d) => ({ id: d.id, ...d.data() })); },
+    async delDuel(id) { await deleteDoc(doc(db, 'duels', id)); },
     // 🕌 صوت الأذان في أرض المقرأة: leaderboard/adhanMeta وأجزاؤه leaderboard/adhan_p{k}
     async getAdhanMeta() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'adhanMeta')); return d.exists() ? d.data() : null; },
     async setAdhan(blob) {

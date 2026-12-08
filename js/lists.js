@@ -82,12 +82,12 @@ function rankList(rows, key, tie) {
   return rows.sort((a, b) => b[key] - a[key] || tie(a, b));
 }
 /** per: فترة الجولة الحالية { from, to } (في نظام الجولات)، وإلا فالشهر الميلادي */
-export function computeLists(challenges, himma, students, now = new Date(), per = null) {
+export function computeLists(challenges, himma, students, now = new Date(), per = null, duels = []) {
   const ym = now.toISOString().slice(0, 7);
   const f0 = per ? Date.parse(per.from) : 0, t0 = per?.to ? Date.parse(per.to) : Infinity;
   const inM = (iso) => (per ? ((t) => t >= f0 && t < t0)(Date.parse(iso || '')) : ymOf(iso) === ym);
   const byPn = Object.fromEntries(students.map((s) => [s.id, s]));
-  const out = { ch: {}, hm: {} }, ranks = {};
+  const out = { ch: {}, hm: {}, dv: {} }, ranks = {};
   const setRank = (pn, list, period, scope, r) => { ((ranks[pn] = ranks[pn] || {})[list] = ranks[pn][list] || {})[period + scope] = r; };
   for (const period of ['m', 'a']) {
     // المتحدي الأكبر
@@ -125,6 +125,16 @@ export function computeLists(challenges, himma, students, now = new Date(), per 
     let hr = Object.values(hs).map((x) => ({ ...x, name: byPn[x.pn].name, classId: byPn[x.pn].classId }));
     hr = rankList(hr, 'pts', (a, b) => b.days - a.days || a.name.localeCompare(b.name, 'ar'));
     out.hm[period] = pack(hr, (r, scope, i) => setRank(r.pn, 'hm', period, scope, i + 1));
+    // ⚔️ متحدي المراجعة: أكثر الطلاب فوزاً في مبارزات الدروس الحية
+    const ds = {};
+    (duels || []).forEach((x) => {
+      if (x.status !== 'done' || !x.win) return;
+      if (period === 'm' && !inM(x.end || x.at)) return;
+      ['a', 'b'].forEach((k) => { const pn = x[k]?.pn; if (!byPn[pn]) return; const y = (ds[pn] = ds[pn] || { pn, wins: 0, played: 0 }); y.played++; if (x.win === k) y.wins++; });
+    });
+    let dr = Object.values(ds).map((x) => ({ ...x, name: byPn[x.pn].name, classId: byPn[x.pn].classId, rate: Math.round((x.wins / x.played) * 100) }));
+    dr = rankList(dr, 'wins', (a, b) => b.rate - a.rate || a.name.localeCompare(b.name, 'ar'));
+    out.dv[period] = pack(dr, (r, scope, i) => setRank(r.pn, 'dv', period, scope, i + 1));
   }
   out.ym = ym; out.round = per ? 1 : 0; out.per = per ? { from: per.from, to: per.to || null } : null;
   return { lists: out, ranks };
@@ -145,18 +155,18 @@ function pack(rows, onRank) {
  */
 export function mountLists(host, lists, { me = null, myClass = null, myRank = null, classes = [], onExport = null } = {}) {
   if (!lists) { host.innerHTML = ''; return; }
-  const state = { ch: { p: 'm', sc: 's' }, hm: { p: 'm', sc: 's' } };
+  const state = { ch: { p: 'm', sc: 's' }, hm: { p: 'm', sc: 's' }, dv: { p: 'm', sc: 's' } };
   const cname = (id) => classes.find((c) => c.id === id)?.name || '';
   const card = (kind) => {
     const S = state[kind], L = lists[kind]?.[S.p];
     const rows = !L ? [] : S.sc === 's' ? L.all : (L.byClass?.[myClass || S.cls] || []);
-    const title = kind === 'ch' ? '🗡️ المتحدي الأكبر' : '🌟 صاحب الهمة العالية';
-    const desc = kind === 'ch' ? `أكثر الطلاب فوزاً في تحدّي الزملاء (لمن خاض ${ar(HM.minCh)} تحديات فأكثر).` : `نقطة لكل آية صحيحة في التدريب، ونقطة لكل ١٠ منها تُضاف إلى لوحة الشرف.`;
+    const title = kind === 'ch' ? '🗡️ المتحدي الأكبر' : kind === 'dv' ? '⚔️ متحدي المراجعة' : '🌟 صاحب الهمة العالية';
+    const desc = kind === 'dv' ? 'أكثر الطلاب فوزاً في مبارزات الدروس الحية في «العب وتعلّم».' : kind === 'ch' ? `أكثر الطلاب فوزاً في تحدّي الزملاء (لمن خاض ${ar(HM.minCh)} تحديات فأكثر).` : `نقطة لكل آية صحيحة في التدريب، ونقطة لكل ١٠ منها تُضاف إلى لوحة الشرف.`;
     const mine = myRank?.[kind]?.[S.p + S.sc];
     const inTop = rows.some((r) => r.pn === me);
     const classPick = !myClass && S.sc === 'c' ? `<select data-cls="${kind}" class="small">${classes.map((c) => `<option value="${esc(c.id)}"${c.id === S.cls ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : '';
     const line = (r, i) => `<li class="${r.pn === me ? 'me' : ''}"><span class="lr-n">${i < 3 ? ['🥇', '🥈', '🥉'][i] : ar(i + 1)}</span><span class="lr-name"><b data-lk="${esc(r.pn)}">${esc(r.name)}</b>${S.sc === 's' ? `<small class="muted">${esc(cname(r.classId))}</small>` : ''}</span>
-      <span class="lr-v">${kind === 'ch' ? `<b>${ar(r.wins)}</b> فوز <small class="muted">من ${ar(r.played)} · ${ar(r.rate)}٪${r.streak >= 2 ? ` · 🔥${ar(r.streak)}` : ''}</small>` : `<b>${ar(r.pts)}</b> نقطة <small class="muted">${r.ayat ? `${ar(r.ayat)} آية` : ''}${r.mins ? `${r.ayat ? ' · ' : ''}${ar(r.mins)} د` : ''} · ${ar(r.days)} يوم</small>`}</span></li>`;
+      <span class="lr-v">${kind === 'ch' || kind === 'dv' ? `<b>${ar(r.wins)}</b> فوز <small class="muted">من ${ar(r.played)} · ${ar(r.rate)}٪${r.streak >= 2 ? ` · 🔥${ar(r.streak)}` : ''}</small>` : `<b>${ar(r.pts)}</b> نقطة <small class="muted">${r.ayat ? `${ar(r.ayat)} آية` : ''}${r.mins ? `${r.ayat ? ' · ' : ''}${ar(r.mins)} د` : ''} · ${ar(r.days)} يوم</small>`}</span></li>`;
     return `<div class="card lists-card stack" style="gap:8px" data-k="${kind}">
       <div class="row" style="justify-content:space-between;gap:6px"><h3 style="margin:0">${title}</h3>${onExport ? `<button class="btn sm ghost" type="button" data-x="${kind}">Excel</button>` : ''}</div>
       <p class="small muted" style="margin:0">${desc}</p>
@@ -164,12 +174,12 @@ export function mountLists(host, lists, { me = null, myClass = null, myRank = nu
         <span class="seg"><button type="button" data-p="m" class="${S.p === 'm' ? 'on' : ''}">${lists.round ? 'الجولة الحالية' : 'هذا الشهر'}</button><button type="button" data-p="a" class="${S.p === 'a' ? 'on' : ''}">منذ البداية</button></span>
         <span class="seg"><button type="button" data-sc="s" class="${S.sc === 's' ? 'on' : ''}">المدرسة</button><button type="button" data-sc="c" class="${S.sc === 'c' ? 'on' : ''}">${myClass ? 'صفّي' : 'الصف'}</button></span>${classPick}
       </div>
-      ${rows.length ? `<ol class="lists-ol">${rows.map(line).join('')}</ol>` : `<div class="empty small">${kind === 'ch' ? 'لا أحد بعد. خُض ' + ar(HM.minCh) + ' تحديات لتدخل القائمة!' : 'لا نقاط بعد. تدرّب في «تدريب حر» لتدخل القائمة!'}</div>`}
-      ${me && !inTop ? `<div class="small lists-me">${mine ? `ترتيبك: <b>${ar(mine)}</b>` : kind === 'ch' ? `لم تدخل القائمة بعد: تحتاج ${ar(HM.minCh)} تحديات سمّعت فيها.` : 'لم تجمع نقاط همّة في هذه الفترة بعد.'}</div>` : ''}
+      ${rows.length ? `<ol class="lists-ol">${rows.map(line).join('')}</ol>` : `<div class="empty small">${kind === 'dv' ? 'لا مبارزات في هذه الفترة بعد.' : kind === 'ch' ? 'لا أحد بعد. خُض ' + ar(HM.minCh) + ' تحديات لتدخل القائمة!' : 'لا نقاط بعد. تدرّب في «تدريب حر» لتدخل القائمة!'}</div>`}
+      ${me && !inTop ? `<div class="small lists-me">${mine ? `ترتيبك: <b>${ar(mine)}</b>` : kind === 'dv' ? 'لم تدخل القائمة بعد: بارز زميلاً في «العب وتعلّم».' : kind === 'ch' ? `لم تدخل القائمة بعد: تحتاج ${ar(HM.minCh)} تحديات سمّعت فيها.` : 'لم تجمع نقاط همّة في هذه الفترة بعد.'}</div>` : ''}
     </div>`;
   };
   const paint = () => {
-    host.innerHTML = card('ch') + card('hm');
+    host.innerHTML = card('ch') + card('hm') + (lists.dv && (lists.dv.a?.n || lists.dv.m?.n) ? card('dv') : '');
     host.querySelectorAll('.lists-card').forEach((el) => {
       const k = el.dataset.k;
       el.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => { state[k].p = b.dataset.p; paint(); }));

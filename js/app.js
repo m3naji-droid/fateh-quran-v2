@@ -2606,7 +2606,7 @@ function viewStudent(app) {
         celeb: () => store.getBoard().then((b) => b?.fx || null).catch(() => null),
         challengeWith: (pn) => newChallenge(pn),
         fxSeen: () => pref.get('fxSeen_' + me.id, ''), setFxSeen: (t) => { pref.set('fxSeen_' + me.id, t); FEAT.qasr && (FEAT.qasr.gifts = 0); paintFeat(); } }); }).catch((e) => { body.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`; }); }
-    if (tab === 'play') { body.innerHTML = '<div class="loading">جارٍ تحميل الرحلة…</div>'; let gone = false; offPlay = () => { gone = true; }; import('./play/play.js').then((m) => { if (!gone && tab === 'play' && body.isConnected) offPlay = m.mountPlayStudent(body, { me, toast, confetti }); }).catch((e) => { body.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`; }); }
+    if (tab === 'play') { body.innerHTML = '<div class="loading">جارٍ تحميل الرحلة…</div>'; let gone = false; offPlay = () => { gone = true; }; import('./play/play.js').then((m) => { if (!gone && tab === 'play' && body.isConnected) offPlay = m.mountPlayStudent(body, { me: { ...me, className: data.classes.find((c) => c.id === me.classId)?.name || '' }, toast, confetti, chPts: () => CH_PTS }); }).catch((e) => { body.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`; }); }
     if (tab === 'settings') drawStSettings(body);
   }
 
@@ -3729,6 +3729,7 @@ function viewTeacher(app) {
     store.listSeasons().then((L) => { D.seasons = L; schedulePublish(); if (tab === 'comp') drawBody(); }).catch((e) => console.warn('seasons', e));
     loadGoalsT();
     loadExamsT();
+    loadDuelsT(); setInterval(loadDuelsT, 120e3);
     store.listKhatmas().then((L) => { D.khatmas = L; schedulePublish(); if (tab === 'comp') drawBody(); }).catch((e) => console.warn('khatmas', e));
     loadHeroesT();
     loadIqraT();
@@ -3847,6 +3848,7 @@ function viewTeacher(app) {
       ['o', '🎙️ صوت الأسبوع', (D.voices || []).filter((v) => v.pn === pn && v.pts).map((v) => ({ pn, bonus: v.pts, createdAt: v.at }))],
       ['o', '🎯 الأهداف الشخصية', goalBonus().filter((x) => x.pn === pn)],
       ['o', '🎓 اختبارات الحفظ', examBonus().filter((x) => x.pn === pn)],
+      ['o', '⚔️ مبارزات الدروس', duelBonus().filter((x) => x.pn === pn)],
       ['o', '🎁 منح المعلم', (D.grants || []).filter((g) => g.pn === pn && g.pts).map((g) => ({ pn, bonus: g.pts, createdAt: g.at }))],
     ];
     groups.forEach(([cat, src, L]) => { L.forEach((x) => add(x.createdAt, cat, src, x.bonus)); seas(L, cat); });
@@ -5771,7 +5773,7 @@ function viewTeacher(app) {
   let lastBoardJson = null, boardTimer = null, lastBoard = null;
   // التسليمات + نقاط التحديات الودّية المحسومة
   const boardSubs = () => {
-    const base = D.subs.concat(voiceBonus(), goalBonus(), examBonus(), D.himma?.length ? himmaBonus(D.himma) : [], D.challenges?.length ? chBonus(D.challenges) : [], D.khatmas?.length ? khBonus(D.khatmas) : [], D.tourneys?.length ? heroBonus(D.tourneys, D.hMatches || {}) : [], D.iqra ? iqraBonus(D.iqra, D.iqraCfg?.pts ?? IQ_DEFAULT.pts, D.iqraCfg?.dayPts ?? IQ_DEFAULT.dayPts) : [], D.play && D.playMod ? D.playMod.playBonus(D.play, D.playCfg) : []);
+    const base = D.subs.concat(voiceBonus(), goalBonus(), examBonus(), duelBonus(), D.himma?.length ? himmaBonus(D.himma) : [], D.challenges?.length ? chBonus(D.challenges) : [], D.khatmas?.length ? khBonus(D.khatmas) : [], D.tourneys?.length ? heroBonus(D.tourneys, D.hMatches || {}) : [], D.iqra ? iqraBonus(D.iqra, D.iqraCfg?.pts ?? IQ_DEFAULT.pts, D.iqraCfg?.dayPts ?? IQ_DEFAULT.dayPts) : [], D.play && D.playMod ? D.playMod.playBonus(D.play, D.playCfg) : []);
     return D.seasons?.length ? base.concat(seasonExtra(base, D.seasons)) : base; // مضاعف نقاط المواسم
   };
   /** نشر اللوحة: لا يؤجّل نشراً أقرب مُجدولاً (حتى لا تتأخر الدرجات بتتابع التحديثات) */
@@ -5788,7 +5790,7 @@ function viewTeacher(app) {
     if (tab !== 'honor' || !lastBoard) return;
     const hb = $('#hbBoard', app), ls = $('#lsT', app);
     if (hb) mountBoard(hb, { ...lastBoard, at: null }, { classes: D.classes, pickClass: true });
-    if (ls) { const L = computeLists(D.challenges || [], D.himma || [], D.students, new Date(), roundPer()); mountLists(ls, L.lists, { classes: D.classes, onExport: (k, st) => exportList(L.lists, k, st) }); }
+    if (ls) { const L = computeLists(D.challenges || [], D.himma || [], D.students, new Date(), roundPer(), D.duels || []); mountLists(ls, L.lists, { classes: D.classes, onExport: (k, st) => exportList(L.lists, k, st) }); }
   }
   /* 🥊 من أمامك ومن خلفك: إعداد المعلم، وإشعار «اقترب منك» */
   const RK_DEFAULT = { names: 'two', near: 2, push: true };
@@ -5836,7 +5838,7 @@ function viewTeacher(app) {
     }
     // قائمتا «المتحدي الأكبر» و«صاحب الهمة العالية»: أفضل ١٠ للمدرسة ولكل صف، وترتيب كل طالب
     try {
-      const L = computeLists(D.challenges || [], D.himma || [], D.students, new Date(), roundPer());
+      const L = computeLists(D.challenges || [], D.himma || [], D.students, new Date(), roundPer(), D.duels || []);
       board.lists = L.lists;
       Object.entries(L.ranks).forEach(([pn, r]) => { if (ranks[pn]) ranks[pn].lists = r; });
     } catch (e) { console.warn('lists', e); }
@@ -5862,7 +5864,7 @@ function viewTeacher(app) {
   /** تصدير قائمة «المتحدي الأكبر» أو «صاحب الهمة العالية» كاملة (لا أفضل ١٠ فقط) */
   function exportList(lists, kind, st) {
     if (!window.XLSX) return toast('مكتبة Excel لم تُحمّل بعد. أعد المحاولة بعد لحظات.');
-    const full = computeLists(D.challenges || [], D.himma || [], D.students, new Date(), roundPer());
+    const full = computeLists(D.challenges || [], D.himma || [], D.students, new Date(), roundPer(), D.duels || []);
     const R = full.ranks, rows = [];
     D.students.forEach((s) => { const r = R[s.id]?.[kind]?.[st.p + 's']; if (r) rows.push({ s, r }); });
     rows.sort((a, b) => a.r - b.r);
@@ -5913,7 +5915,7 @@ function viewTeacher(app) {
       </div>`;
     $('#crGo', body).onclick = () => startClassroom($('#crScope', body).value);
     drawNbCard($('#nbCard', body));
-    { const L = computeLists(D.challenges || [], D.himma || [], D.students, new Date(), roundPer());
+    { const L = computeLists(D.challenges || [], D.himma || [], D.students, new Date(), roundPer(), D.duels || []);
       mountLists($('#lsT', body), L.lists, { classes: D.classes, onExport: (k, st) => exportList(L.lists, k, st) }); }
     mountBoard($('#hbBoard', body), { ...board, at: null }, { classes: D.classes, pickClass: true });
     { const pc = $('#przCard', body); if (pc) import('./prizes.js').then((m) => m.mountPrizes(pc, {
@@ -6090,6 +6092,17 @@ function viewTeacher(app) {
     if (!GMT) await loadGoalsT();
     drawGoalsT($('#goT', body)); drawBuddyT($('#buT', body));
   }
+  /* ⚔️ مبارزات الدروس: نقاطها في لوحة الشرف، وقائمة «متحدي المراجعة» */
+  let DVM = null, dvJ = '';
+  async function loadDuelsT() {
+    try {
+      DVM = DVM || (await import('./play/duel.js'));
+      const L = (await store.listDuels()) || [], j = JSON.stringify(L.map((x) => [x.id, x.win]));
+      if (j === dvJ) return; dvJ = j; D.duels = L; schedulePublish();
+    } catch (e) { console.warn('duels', e); }
+  }
+  const duelBonus = () => (DVM && D.duels?.length ? DVM.duelBonus(D.duels, { win: CH_PTS.win, lose: CH_PTS.lose }) : []);
+
   /* 🔒 وضع الاختبارات */
   async function drawLockTab(body) {
     body.innerHTML = '<div class="loading">…</div>';

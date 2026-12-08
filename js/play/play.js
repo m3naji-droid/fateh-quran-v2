@@ -6,7 +6,7 @@ import { store } from '../store.js';
 import { loadQuran, ayahText, normalize, toArabicDigits as ar } from '../quran.js';
 import { TERM, DOMAINS, LESSONS } from './g8s1.js';
 
-export const PLAY_DEFAULT = { mode: 'none', classes: [], pns: [], on: {}, pts: 1, cap: 6 };
+export const PLAY_DEFAULT = { mode: 'none', classes: [], pns: [], on: {}, pts: 1, cap: 6, duel: true, dmax: 10 };
 export const GAMES = {
   race: { ic: '🏎️', t: 'سباق السيارات', d: 'عند كل منعطف سؤال: الصحيح تسارع، والخطأ تباطؤ' },
   runner: { ic: '🏃', t: 'العدّاء', d: 'اقفز فوق العوائق، وأجب عند كل بوابة' },
@@ -125,7 +125,7 @@ function genAyat(spec) {
   return out;
 }
 /** أسئلة جولة واحدة: ١٠ أسئلة (أو أقل إن قلّ بنك الدرس)، بلا تكرار، مخلوطة */
-async function roundQs(L, count = 10) {
+export async function roundQs(L, count = 10) {
   let auto = [];
   if (L.ayat?.n) { try { await loadQuran(); auto = genAyat(L.ayat); } catch (e) { console.warn('quran', e); } }
   const hand = shuffle(L.qs || []);
@@ -322,12 +322,20 @@ function showResult(R, { L, earned, newStars, capHit, game, onAgain, onMap, save
 
 /* ======================= واجهة الطالب ======================= */
 export function mountPlayStudent(host, { me, toast = () => {}, confetti = () => {} }) {
-  let cfg = null, over = null, state = null, alive = true, term = 's1';
+  let cfg = null, over = null, state = null, alive = true, term = 's1', DV = null, offPres = null, offInv = null;
   host.innerHTML = '<div class="loading">جارٍ تحميل الرحلة…</div>';
   const load = async () => {
     [cfg, over, state] = await Promise.all([playCfg(), store.getPlayQ().catch(() => null), store.getPlay(me.id).catch(() => null)]);
     state = state || { st: {} }; state.st = state.st || {};
     if (alive) draw();
+    // ⚔️ مبارزة الدروس: يظهر للزملاء أنك متصل، وتصلك دعواتهم
+    if (alive && cfg.duel !== false) {
+      DV = await import('./duel.js');
+      if (!alive) return;
+      offPres = DV.startPresence(me);
+      offInv = DV.watchInvites({ me, toast, confetti, sfx, onEnd: () => draw(), rematch: (opp) => duelPick(null, opp) });
+      draw();
+    }
   };
   load().catch((e) => { host.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`; });
 
@@ -356,6 +364,7 @@ export function mountPlayStudent(host, { me, toast = () => {}, confetti = () => 
         <div class="pg-kpis"><div><b>⭐ ${ar(totStars)}${maxStars ? `<small>/${ar(maxStars)}</small>` : ''}</b><span>نجومك</span></div>
           <div><b>${ar(tp)}<small>/${ar(cfg.cap)}</small></b><span>نقاط اليوم</span></div></div>
         ${next ? `<button type="button" class="btn primary pg-cont" data-open="${next.L.id}">▶ ${next.r ? 'تابع' : 'ابدأ'}: ${esc(next.L.t)}</button>` : ''}
+        ${DV && LS.some((x) => x.open) ? '<button type="button" class="btn pg-duel" id="pgDuel">⚔️ بارز زميلاً الآن</button>' : ''}
       </div>
       ${!LS.some((x) => x.on) ? '<div class="card pg-soon"><div class="pg-soon-ic">⏳</div><h3>لم يفتح معلمك أي درس بعد</h3><p class="muted">ستظهر هنا مراحل الرحلة حين يفعّلها معلمك.</p></div>' : ''}
       <div class="pg-map">
@@ -368,6 +377,7 @@ export function mountPlayStudent(host, { me, toast = () => {}, confetti = () => 
       </div>`}
     </div>`;
     host.querySelectorAll('[data-term]').forEach((b) => (b.onclick = () => { term = b.dataset.term; draw(); }));
+    const dz = host.querySelector('#pgDuel'); if (dz) dz.onclick = () => duelPick();
     host.querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => {
       const x = LS.find((y) => y.L.id === b.dataset.open); if (!x) return;
       if (!x.on) return toast('هذا الدرس لم يفتحه معلمك بعد.');
@@ -389,6 +399,7 @@ export function mountPlayStudent(host, { me, toast = () => {}, confetti = () => 
       <div class="pg-games">${Object.entries(GAMES).map(([k, g]) => `<button type="button" class="pg-game${k === def ? ' on' : ''}" data-g="${k}" aria-pressed="${k === def}"><span>${g.ic}</span><b>${esc(g.t)}</b></button>`).join('')}</div>
       <p class="small pg-gdesc">${esc(GAMES[def].d)}</p>
       <button type="button" class="btn primary pg-start" data-go>▶ ابدأ</button>
+      ${DV ? '<button type="button" class="btn pg-duel" data-duel>⚔️ بارز زميلاً في هذا الدرس</button>' : ''}
     </div>`;
     document.body.appendChild(sh);
     let game = def;
@@ -397,6 +408,45 @@ export function mountPlayStudent(host, { me, toast = () => {}, confetti = () => 
     sh.querySelector('[data-x]').onclick = shut;
     sh.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => { game = b.dataset.g; sh.querySelectorAll('[data-g]').forEach((y) => { y.classList.toggle('on', y === b); y.setAttribute('aria-pressed', y === b); }); sh.querySelector('.pg-gdesc').textContent = GAMES[game].d; }));
     sh.querySelector('[data-go]').onclick = () => { sfx.unlock(); shut(); play(L, game); };
+    const db = sh.querySelector('[data-duel]'); if (db) db.onclick = () => { sfx.unlock(); shut(); duelPick(L); };
+  }
+  /** ⚔️ اختيار الدرس واللعبة والزميل المتصل */
+  async function duelPick(L0 = null, opp0 = null) {
+    if (!DV) return;
+    sfx.unlock();
+    const LS = lessonsState().filter((x) => x.open);
+    if (!LS.length) return toast('لا دروس مفتوحة بعد.');
+    let L = L0 || LS.find((x) => x.L.id === opp0?.lid)?.L || LS[LS.length - 1].L, game = 'pen', list = [];
+    const sh = document.createElement('div'); sh.className = 'modal pg-sheet';
+    sh.innerHTML = `<div class="modal-card pq-card dv-pick" role="dialog"><button type="button" class="btn sm modal-x" data-x aria-label="إغلاق">✕</button>
+      <h2 style="margin:0">⚔️ مبارزة حية</h2><p class="small muted" style="margin:0">تلعبان معاً الآن على الأسئلة نفسها. الفائز يأخذ نقاط الفوز في لوحة الشرف وقائمة «متحدي المراجعة».</p>
+      <b class="small">اللعبة</b><div class="pg-games">${Object.entries(DV.DUEL_GAMES).map(([k, g]) => `<button type="button" class="pg-game${k === game ? ' on' : ''}" data-dg="${k}"><span>${g.ic}</span><b>${esc(g.t)}</b></button>`).join('')}</div>
+      <p class="small pg-gdesc" id="dvGd">${esc(DV.DUEL_GAMES[game].d)}</p>
+      <label class="field"><span class="small"><b>الدرس</b></span><select id="dvL">${LS.map((x) => `<option value="${x.L.id}" ${x.L.id === L.id ? 'selected' : ''}>${esc(x.L.t)}</option>`).join('')}</select></label>
+      <div class="row" style="justify-content:space-between"><b class="small">🟢 زملاء متصلون الآن</b><button type="button" class="btn sm ghost" id="dvRf">↻ تحديث</button></div>
+      <div class="dv-list" id="dvList"><div class="loading">…</div></div></div>`;
+    document.body.appendChild(sh);
+    const shut = () => sh.remove();
+    sh.onclick = (e) => { if (e.target === sh) shut(); };
+    sh.querySelector('[data-x]').onclick = shut;
+    sh.querySelectorAll('[data-dg]').forEach((b) => (b.onclick = () => { game = b.dataset.dg; sh.querySelectorAll('[data-dg]').forEach((y) => y.classList.toggle('on', y === b)); sh.querySelector('#dvGd').textContent = DV.DUEL_GAMES[game].d; }));
+    sh.querySelector('#dvL').onchange = (e) => { L = LS.find((x) => x.L.id === e.target.value).L; };
+    const paint = () => {
+      const el = sh.querySelector('#dvList');
+      el.innerHTML = list.length ? list.map((x, i) => `<button type="button" class="dv-opp" data-op="${i}"><span class="dv-dot"></span><b>${esc(x.name)}</b><small>${esc(x.cls || '')}</small><em>⚔️ تحدَّ</em></button>`).join('')
+        : '<p class="small muted" style="margin:0">لا أحد متصل في «العب وتعلّم» الآن. اطلب من زميلك أن يفتحها، ثم اضغط «تحديث».</p>';
+      el.querySelectorAll('[data-op]').forEach((b) => (b.onclick = async () => {
+        const opp = list[+b.dataset.op]; b.disabled = true;
+        let qs = [];
+        try { qs = DV.duelQs(await roundQs(L, 30)); } catch (e) { console.warn(e); }
+        if (qs.length < 6) { b.disabled = false; return toast('أسئلة هذا الدرس لا تكفي للمبارزة، اختر درساً آخر.'); }
+        shut();
+        DV.sendInvite({ me, L, game, qs: qs.slice(0, 24), opp, sfx, toast, confetti, max: cfg.dmax || 10, onEnd: () => draw(), rematch: (o) => duelPick(L, { pn: o.pn, name: o.name, cls: o.cls }) });
+      }));
+    };
+    const refresh = async () => { list = await DV.onlineNow(me); if (opp0) list.sort((a, b) => (b.pn === opp0.pn) - (a.pn === opp0.pn)); paint(); };
+    sh.querySelector('#dvRf').onclick = refresh;
+    refresh();
   }
   async function play(L, game) {
     let R;
@@ -418,7 +468,7 @@ export function mountPlayStudent(host, { me, toast = () => {}, confetti = () => 
       onAgain: (g) => play(L, g), onMap: () => draw() });
     draw();
   }
-  return () => { alive = false; };
+  return () => { alive = false; offPres?.(); offInv?.(); };
 }
 
 /* ======================= واجهة المعلم ======================= */
@@ -473,6 +523,9 @@ export function mountPlayTeacher(host, { students, classes, toast = () => {}, on
           <label class="field" style="min-width:170px">حدّ نقاط اللعب في اليوم<input type="number" id="pgCap" min="0" max="50" value="${cfg.cap}"></label>
           <button type="button" class="btn primary" id="pgSave" style="align-self:end">حفظ النقاط</button>
         </div>
+        <div class="row" style="gap:10px;align-items:end"><label class="row small" style="gap:6px"><input type="checkbox" id="pgDuelOn" ${cfg.duel !== false ? 'checked' : ''}> ⚔️ مبارزة الدروس الحية (ركلات الترجيح، والسباق، وشدّ الحبل)</label>
+          <label class="field" style="min-width:150px">حدّ المبارزات للطالب يومياً<input type="number" id="pgDmax" min="1" max="50" value="${cfg.dmax || 10}"></label></div>
+        <p class="small muted" style="margin:0">نقاط المبارزة مثل تحدي التسميع: الفوز والخسارة بالقيم نفسها، ولها قائمة «⚔️ متحدي المراجعة» في لوحة الشرف.</p>
         <p class="small muted" style="margin:0">أقصى ما يجمعه الطالب: ${ar(LESSONS.length * 3)} نجمة. الحد اليومي يمنع جمع كل النقاط في يوم واحد، والنجوم الزائدة تبقى محفوظة بلا نقاط. (٠ في الحد = بلا حد)</p>
       </div>
 
@@ -503,6 +556,8 @@ export function mountPlayTeacher(host, { students, classes, toast = () => {}, on
       const pts = Math.max(0, Math.min(5, Math.round(+host.querySelector('#pgPts').value || 0))), cap = Math.max(0, Math.min(50, Math.round(+host.querySelector('#pgCap').value || 0)));
       saveCfg({ pts, cap });
     };
+    host.querySelector('#pgDuelOn').onchange = (e) => saveCfg({ duel: e.target.checked }, e.target.checked ? 'فُعّلت المبارزة.' : 'أُوقفت المبارزة.');
+    host.querySelector('#pgDmax').onchange = (e) => saveCfg({ dmax: Math.max(1, Math.min(50, Math.round(+e.target.value || 10))) });
     host.querySelectorAll('[data-on]').forEach((c) => (c.onchange = () => saveCfg({ on: { ...(cfg.on || {}), [c.dataset.on]: c.checked } }, c.checked ? 'فُعّل الدرس.' : 'أُوقف الدرس.')));
     host.querySelector('#pgOnAll').onclick = () => saveCfg({ on: Object.fromEntries(LESSONS.map((L) => [L.id, true])) }, 'فُعّلت كل الدروس.');
     host.querySelector('#pgOffAll').onclick = () => saveCfg({ on: {} }, 'أُوقفت كل الدروس.');
