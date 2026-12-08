@@ -195,9 +195,9 @@ export function mountQasrStudent(host, ctx) {
   /* 🏷️ الأسماء تختفي بعد ١٠ ثوانٍ، و🚗 حياة الأرض، و🚚 شاحنة ما اشتراه، و👣 زواره اليوم، و🕌 وقت الصلاة بتوقيت البحرين */
   function lifeOn(n) {
     const keep = lpref.get('lbl', '0') === '1';
-    sc.autoHide(10000); sc.setKeepLabels(keep);
+    sc.keepLbl = keep; sc.autoHide(10000);
     const lb = host.querySelector('#qLbl'); lb.classList.toggle('on', keep);
-    lb.onclick = () => { const v = lpref.get('lbl', '0') !== '1'; lpref.set('lbl', v ? '1' : '0'); sc.setKeepLabels(v); lb.classList.toggle('on', v); toast(v ? '🏷️ الأسماء ظاهرة دائماً' : '🏷️ تختفي الأسماء بعد ١٠ ثوانٍ، وتعود حين تلمس الخريطة'); };
+    lb.onclick = () => { const v = lpref.get('lbl', '0') !== '1'; lpref.set('lbl', v ? '1' : '0'); sc.setKeepLabels(v); lb.classList.toggle('on', v); toast(v ? '🏷️ الأسماء ظاهرة دائماً' : '🏷️ الأسماء مخفية، واضغط على أي قصر لترى اسم صاحبه'); };
     try { AMB = M3.ambient(sc, { N: n }); } catch (e) { console.warn('ambient', e); AMB = null; }
     const ab = host.querySelector('#qAmb');
     AMB?.setOn(lpref.get('amb', '1') === '1');
@@ -243,6 +243,7 @@ export function mountQasrStudent(host, ctx) {
     if (sc._selM) { sc._selM.color.set(0xffd666); sc._selM.emissive?.set(0xffb000); sc._selM.emissiveIntensity = 0.7; sc._selM.opacity = 1; }
   }
   function tapMap(t) {
+    sc?.pinLabel(t?.kind === 'plot' ? t.id : null); // 🏷️ اسم القصر المضغوط وحده
     if (!t) return;
     if (t.kind === 'waqf') { if (wOn()) go('waqf'); return; }
     const id = t.id; sel = id; highlight(id);

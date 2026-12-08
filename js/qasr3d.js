@@ -78,18 +78,20 @@ export class Scene3D {
       const d = this.lbl.children[i]; v.set(...l.p).project(this.C);
       const hide = v.z > 1 || (l.maxD && this.cam.dist > l.maxD);
       d.style.display = hide ? 'none' : ''; if (hide) return;
+      d.classList.toggle('pin', !!l.pin);
       d.style.transform = `translate(${(v.x * 0.5 + 0.5) * W}px, ${(-v.y * 0.5 + 0.5) * H}px) translate(-50%, -100%)`;
     });
   }
   setLabels(L) { this.labels = L; this.lbl.innerHTML = ''; }
-  /** تختفي الأسماء بعد ms، وتعود كلما لُمس المشهد (رسائل الدعابات لا تختفي) */
+  /** تختفي الأسماء بعد ms ولا تعود إلا اسم القصر الذي يُضغط عليه (رسائل الدعابات لا تختفي) */
   autoHide(ms = 10000) {
     const go = () => { this.lbl.classList.remove('hid'); clearTimeout(this._hT); if (!this.keepLbl) this._hT = setTimeout(() => this.lbl.classList.add('hid'), ms); };
     this.showLbl = go;
-    ['pointerdown', 'wheel'].forEach((k) => this.R.domElement.addEventListener(k, go, { passive: true }));
     go();
   }
-  setKeepLabels(v) { this.keepLbl = !!v; this.showLbl?.(); }
+  setKeepLabels(v) { this.keepLbl = !!v; if (v) { clearTimeout(this._hT); this.lbl.classList.remove('hid'); } else this.lbl.classList.add('hid'); }
+  /** يُظهر اسم قطعة واحدة (أو لا شيء) */
+  pinLabel(id) { this.labels.forEach((l) => (l.pin = !!id && l.id === id)); }
   addLabel(l) { this.labels.push(l); this.lbl.innerHTML = ''; return l; }
   dropLabel(l) { const i = this.labels.indexOf(l); if (i >= 0) { this.labels.splice(i, 1); this.lbl.innerHTML = ''; } }
   snapshot() { this.R.render(this.S, this.C); return this.R.domElement.toDataURL('image/png'); }
@@ -253,7 +255,7 @@ export function buildMap(sc, { N, plots, me, sel, center, waqfFill = 0, lit = nu
       G.userData.tap = { kind: 'plot', id }; sc.S.add(G); sc.pick.push(G);
       if (!p.main) { const g = buildGarden(p.sk); if (g) { g.position.set(x, 0, z); sc.S.add(g); } }
       const likes = Object.keys(p.likes || {}).length;
-      labels.push({ p: [x, (p.lv || 0) >= 5 ? 11 : 5, z], html: `${mine ? '⭐ ' : ''}${esc(first(p.name))}${p.main ? ' (توسعة)' : ''}${likes ? ` <small>❤${AR(likes)}</small>` : ''}`, cls: mine ? 'me' : '' });
+      labels.push({ id, p: [x, (p.lv || 0) >= 5 ? 11 : 5, z], html: `${mine ? '⭐ ' : ''}${esc(first(p.name))}${p.main ? ' (توسعة)' : ''}${likes ? ` <small>❤${AR(likes)}</small>` : ''}`, cls: mine ? 'me' : '' });
     } else { const pin = add(pinG, pinM, x, 1.6, z, sc.S); pin.rotation.x = Math.PI; pin.castShadow = false; }
   }
   sc.setLabels(labels);
