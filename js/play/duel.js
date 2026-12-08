@@ -3,6 +3,7 @@
 // المتحدي (a) هو الحكَم: يحسم كل جولة ويكتب الحال (st) في duels/{id}، وكل لاعب يكتب حركته فقط (ma/mb).
 import { store } from '../store.js';
 import { toArabicDigits as ar } from '../quran.js';
+import { createStage } from './duel3d.js';
 
 export const DUEL_GAMES = {
   pen: { ic: '⚽', t: 'ركلات الترجيح', d: 'تتبادلان الركل وحراسة المرمى: أجب صحيحاً لتركل بقوة، أو لتقفز لصدّ الكرة' },
@@ -122,13 +123,15 @@ export function runDuel(ctx) {
     <div class="dv-top"><div class="dv-pl ${me === 'a' ? 'me' : ''}"><b>${esc(nm('a'))}</b><span id="dvSa">٠</span></div><div class="dv-mid"><span>${DUEL_GAMES[G].ic}</span><small id="dvInfo"></small></div><div class="dv-pl ${me === 'b' ? 'me' : ''}"><b>${esc(nm('b'))}</b><span id="dvSb">٠</span></div><button type="button" class="dv-x" id="dvQuit" aria-label="خروج">✕</button></div>
     <div class="dv-stage" id="dvStage"></div><div class="dv-ban" id="dvBan" hidden></div><div class="dv-box" id="dvBox"></div></div>`);
   const $ = (s) => ov.querySelector(s), box = $('#dvBox'), stage = $('#dvStage');
+  let S3 = null; // المشهد ثلاثي الأبعاد (وإن تعذّر بقي الرسم المسطح)
+  const flash = (t, cls = '') => { const f = document.createElement('div'); f.className = 'dv-flash ' + cls; f.textContent = t; ov.querySelector('.dv-game').appendChild(f); setTimeout(() => f.remove(), 1600); };
   const save = (p) => store.saveDuel(id, p).catch((e) => console.warn('duel save', e));
   const info = (t) => ($('#dvInfo').textContent = t);
   const scores = (a, b) => { $('#dvSa').textContent = ar(a); $('#dvSb').textContent = ar(b); };
   // نبض الاتصال
   let opSig = '', opSeen = Date.now(), judge = 0;
   const hb = setInterval(() => { save({ ['h' + me]: Date.now() }); const lost = Date.now() - opSeen > 25000 && d.status === 'live'; const bn = $('#dvBan'); if (!bn) return; bn.hidden = !lost; if (lost && !bn.dataset.on) { bn.dataset.on = 1; bn.innerHTML = `⚠️ انقطع ${esc(nm(op))}… <button type="button" class="btn sm" id="dvFf">🏆 أعلن فوزي</button>`; bn.querySelector('#dvFf').onclick = () => finish(me, true); } if (!lost) delete bn.dataset.on; }, 4000);
-  const quit = () => { gone = true; clearInterval(hb); clearInterval(judge); off?.(); box._abort?.(); ov.remove(); onEnd?.(); };
+  const quit = () => { gone = true; clearInterval(hb); clearInterval(judge); S3?.dispose(); off?.(); box._abort?.(); ov.remove(); onEnd?.(); };
   $('#dvQuit').onclick = () => { if (d.status === 'done') return quit(); if (!confirm('الخروج يعني خسارة المبارزة. هل تخرج؟')) return; save({ status: 'done', win: op, ff: me, end: new Date().toISOString() }); quit(); };
   async function finish(w, ff = false) { if (d.status === 'done') return; await save({ status: 'done', win: w, ...(ff ? { ff: op } : {}), sc: d.st?.sc || null, end: new Date().toISOString() }); }
 
@@ -165,6 +168,7 @@ export function runDuel(ctx) {
     return null;
   }
   async function animKick(L) {
+    if (S3) { sfx[L.goal ? 'ok' : 'bad']?.(); const msg = L.goal ? 'هدف! ⚽🔥' : L.kok ? 'صدّها الحارس! 🧤' : 'خارج المرمى!'; setTimeout(() => flash(msg, L.goal ? 'g' : 'x'), L.kok ? 1250 : 1350); await S3.kick(L); return; }
     const K = $('#dvK'), B = $('#dvBall'), M = $('#dvMsg'); if (!K) return;
     const X = [110, 170, 230];
     K.setAttribute('transform', `translate(${L.gok ? X[L.gd] : 170} 96)${L.gok && L.gd !== 1 ? ` rotate(${L.gd === 0 ? -40 : 40})` : ''}`);
@@ -177,6 +181,7 @@ export function runDuel(ctx) {
   function paintKicks(log) { const el = $('#dvKicks'); if (!el) return; el.innerHTML = ['a', 'b'].map((k) => `<div><b>${esc(nm(k))}</b> ${(log || []).filter((x) => x.k === k).map((x) => (x.goal ? '⚽' : '❌')).join(' ')}</div>`).join(''); }
   async function penRound(r) {
     const k = kickerOf(r), mine = k === me;
+    S3?.round?.(k);
     info(`الركلة ${ar(Math.floor(r / 2) + 1)} · ${mine ? 'أنت الراكل' : 'أنت الحارس'}`);
     rT0 = Date.now();
     const q = d.qs[r % d.qs.length];
@@ -203,7 +208,7 @@ export function runDuel(ctx) {
 
   /* ====== 🏎️ السباق ====== */
   let raceP = 0, raceI = 0, raceT0 = 0, racing = false;
-  const carTo = (k, p) => { const c = $('#dvCar' + k); if (c) c.setAttribute('transform', `translate(${20 + (Math.min(p, RACE_N) / RACE_N) * 262} ${k === 'a' ? 42 : 108})`); };
+  const carTo = (k, p) => { if (S3) return S3.progress(k, p); const c = $('#dvCar' + k); if (c) c.setAttribute('transform', `translate(${20 + (Math.min(p, RACE_N) / RACE_N) * 262} ${k === 'a' ? 42 : 108})`); };
   async function raceLoop() {
     racing = true; raceT0 = performance.now();
     while (!gone && d.status === 'live' && raceP < RACE_N) {
@@ -212,7 +217,7 @@ export function runDuel(ctx) {
       const a = await ask(box, q, RACE_Q, { title: `🏎️ سؤال ${ar(raceI + 1)}` });
       if (!a || gone || d.status !== 'live') return;
       raceI++;
-      if (a.ok) { raceP++; sfx.ok?.(); carTo(me, raceP); } else { sfx.bad?.(); box.innerHTML = '<div class="dv-waitq">💨 تعطّلت سيارتك ثانيتين…</div>'; await new Promise((r) => setTimeout(r, 2000)); }
+      if (a.ok) { raceP++; sfx.ok?.(); carTo(me, raceP); } else { sfx.bad?.(); S3?.stall?.(me); box.innerHTML = '<div class="dv-waitq">💨 تعطّلت سيارتك ثانيتين…</div>'; await new Promise((r) => setTimeout(r, 2000)); }
       const fin = raceP >= RACE_N ? Math.round(performance.now() - raceT0) : 0;
       await save({ ['m' + me]: { p: raceP, i: raceI, ...(fin ? { fin } : {}) } });
     }
@@ -247,12 +252,14 @@ export function runDuel(ctx) {
     if (!w && r + 1 >= ROPE_MAX + 10) w = tt.a <= tt.b ? 'a' : 'b';
     await save({ st: { r: r + 1, pos, sc, tt, last: { r, pull } }, ...(w ? { status: 'done', win: w, sc, end: new Date().toISOString() } : {}) });
   }
-  const ropeTo = (pos) => { const g = $('#dvRope'); if (g) g.setAttribute('transform', `translate(${pos * 30} 0)`); };
+  let ropeLast = -1;
+  const ropeTo = (pos) => { if (S3) { const L = d.st?.last; const fresh = L && L.r !== ropeLast; if (fresh) ropeLast = L.r; S3.pos(pos, fresh ? L.pull : null); if (fresh && L.pull) flash(L.pull === me ? 'شدّة قوية! 💪' : `شدّ ${nm(L.pull)}!`, L.pull === me ? 'g' : 'x'); return; } const g = $('#dvRope'); if (g) g.setAttribute('transform', `translate(${pos * 30} 0)`); };
 
   /* -------- النهاية -------- */
   let shown = false;
   function showEnd() {
     if (shown) return; shown = true; box._abort?.(); clearInterval(hb);
+    if (S3 && G === 'rope' && d.win) S3.fall(d.win === 'a' ? 'b' : 'a');
     const won = d.win === me, sc = d.sc || d.st?.sc || {};
     if (won) { sfx.win?.(); ctx.confetti?.(); } else sfx.bad?.();
     const line = G === 'race' ? `${esc(nm('a'))}: ${ar(d.ma?.p || 0)} · ${esc(nm('b'))}: ${ar(d.mb?.p || 0)}` : `${esc(nm('a'))} ${ar(sc.a || 0)} - ${ar(sc.b || 0)} ${esc(nm('b'))}`;
@@ -297,7 +304,9 @@ export function runDuel(ctx) {
     if (rT0 && Date.now() - rT0 > lim && d.st.r === curR) (G === 'pen' ? penResolve : ropeResolve)(curR);
   }, 1000);
   const _quit = quit;
-  countdown().then(() => {
+  ov.classList.add('full');
+  const ready = createStage(G, stage, { me, names: { a: nm('a'), b: nm('b') } }).then((s) => { if (gone) { s?.dispose(); return; } if (s) { S3 = s; stage.querySelector('.dv-svg')?.remove(); stage.querySelector('.dv-kicks') && ov.querySelector('.dv-top').after(stage.querySelector('.dv-kicks')); } else ov.classList.remove('full'); }).catch(() => ov.classList.remove('full'));
+  Promise.all([ready, countdown()]).then(() => {
     if (gone) return; started = true;
     off = store.watchDuel(id, onDoc);
     if (G === 'race') raceLoop();

@@ -2576,3 +2576,21 @@ html.car-on, html.car-on body { overflow: hidden; }
 .dv-ban{background:#fef3c7;color:#713f12;border-radius:10px;padding:8px 10px;font-size:13.5px;display:flex;gap:8px;align-items:center;justify-content:space-between}
 .dv-end{text-align:center;display:flex;flex-direction:column;gap:6px;align-items:center;padding:6px}.dv-end h2{margin:0}.dv-end p{margin:0}
 #dvRope.pull{transition-duration:.35s}
+/* 🎮 المبارزة ثلاثية الأبعاد: ملء الشاشة */
+.dv-ov.full{padding:0;background:#000}
+.dv-ov.full .dv-in{width:100%;height:100%;max-height:none;border-radius:0;padding:0;background:#000;position:relative;overflow:hidden}
+.dv-ov.full .dv-game{position:absolute;inset:0;gap:0}
+.dv-ov.full .dv-stage{position:absolute;inset:0}
+.dv3-cv{position:absolute;inset:0;width:100%!important;height:100%!important;display:block}
+.dv-ov.full .dv-top{position:absolute;top:0;left:0;right:0;z-index:2;padding:calc(10px + env(safe-area-inset-top)) 10px 10px}
+.dv-ov.full .dv-pl{background:rgba(10,20,30,.62);backdrop-filter:blur(6px);color:#fff;border:1px solid rgba(255,255,255,.15)}
+.dv-ov.full .dv-pl.me{background:linear-gradient(135deg,rgba(220,38,38,.88),rgba(153,27,27,.88));color:#fff}
+.dv-ov.full .dv-mid,.dv-ov.full .dv-x{color:#fff;text-shadow:0 2px 8px #000}
+.dv-ov.full .dv-kicks{position:absolute;top:calc(92px + env(safe-area-inset-top));left:10px;right:10px;z-index:2;color:#fff;text-shadow:0 1px 4px #000}
+.dv-ov.full .dv-ban{position:absolute;top:calc(120px + env(safe-area-inset-top));left:10px;right:10px;z-index:3}
+.dv-ov.full .dv-box{position:absolute;left:10px;right:10px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:2;min-height:0;background:rgba(255,255,255,.96);color:#111;border-radius:20px;padding:12px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.dv-ov.full .dv-box:empty{display:none}
+.dv-ov.full .dv-cnt{color:#111}
+.dv-flash{position:absolute;left:50%;top:32%;transform:translate(-50%,-50%) scale(.6);z-index:4;background:#fde047;color:#422006;font-weight:900;font-size:24px;padding:10px 22px;border-radius:999px;box-shadow:0 6px 20px rgba(0,0,0,.35);animation:dvF 1.6s ease forwards;white-space:nowrap}
+.dv-flash.x{background:#fff;color:#7f1d1d}
+@keyframes dvF{0%{opacity:0;transform:translate(-50%,-50%) scale(.5)}15%{opacity:1;transform:translate(-50%,-50%) scale(1.12)}25%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-70%) scale(1)}}
