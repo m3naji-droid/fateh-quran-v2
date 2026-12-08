@@ -2442,7 +2442,7 @@ function viewStudent(app) {
     loadExamS();
     store.getCarCfg().then((c) => { const on = carVisible(c, me.id, me.classId); FEAT.car = { on, reciter: c?.reciter || '' }; paintFeat(); const cta = $('#carCta', app); if (cta) cta.hidden = !on; }).catch(() => { FEAT.car = { on: false }; paintFeat(); });
     store.getPlay(me.id).then((st) => { FEAT.stars = Object.values(st?.st || {}).reduce((n, r) => n + ['t1', 't2', 't3'].filter((k) => r?.[k]).length, 0); paintFeat(); }).catch(() => {});
-    store.getPlayCfg().then((c) => { const on = !!c && (c.mode === 'all' || (c.mode === 'classes' && (c.classes || []).includes(me.classId)) || (c.mode === 'pns' && (c.pns || []).includes(me.id))); FEAT.playOk = true; paintFeat(); if (on !== playOn) { playOn = on; if ($('#stBody', app) && !offPlay) draw(); } }).catch(() => {});
+    store.getPlayCfg().then((c) => { const on = !!c && (c.mode === 'all' || (c.mode === 'classes' && (c.classes || []).includes(me.classId)) || (c.mode === 'pns' && (c.pns || []).includes(me.id))); FEAT.playOk = true; paintFeat(); if (on !== playOn) { playOn = on; if ($('#stBody', app) && !offPlay) draw(); } if (on && c.duel !== false && !isGuest()) duelGlobal(); }).catch(() => {});
     loadKhatmas().then(() => { if (openKhId) { const id = openKhId; openKhId = null; openKhatma(id); } });
     // تقييمات المعلم تصل فوراً (حتى أثناء التلاوة)
     const gSig = (L) => JSON.stringify(L.map((x) => [x.id, x.teacher?.total ?? null, x.teacher?.at || '', x.retakeRequested?.id || '']).sort());
@@ -3291,6 +3291,20 @@ function viewStudent(app) {
     });
   }
   /* --- 🕌 المحراب --- */
+  /* ⚔️ دعوات المبارزة في كل صفحات الطالب: شريط صغير أعلى الشاشة (اقبل/اعتذر)، ويظهر للزملاء أنه متصل */
+  let dvOn = false;
+  async function duelGlobal() {
+    if (dvOn) return; dvOn = true;
+    try {
+      const [DV, PL] = await Promise.all([import('./play/duel.js'), import('./play/play.js')]);
+      const cls = data.classes.find((c) => c.id === me.classId)?.name || '';
+      const meX = { ...me, className: cls };
+      const offP = DV.startPresence(meX);
+      const offI = DV.watchInvites({ me: meX, toast, confetti, sfx: PL.sfx, compact: true, onEnd: () => { if (tab === 'play') draw(); }, rematch: () => { tab = 'play'; draw(); } });
+      const t = setInterval(() => { if (session.get()?.student?.id !== me.id) { clearInterval(t); offP(); offI?.(); } }, 5000);
+    } catch (e) { console.warn('duel global', e); dvOn = false; }
+  }
+
   /* 🔒 وضع الاختبارات */
   let LK = null, LKM = null, lockSelf = false, lockTick = null, lockDua = null;
   const lkUseK = 'lockUse_' + me.id;

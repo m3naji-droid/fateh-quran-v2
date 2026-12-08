@@ -2594,3 +2594,12 @@ html.car-on, html.car-on body { overflow: hidden; }
 .dv-flash{position:absolute;left:50%;top:32%;transform:translate(-50%,-50%) scale(.6);z-index:4;background:#fde047;color:#422006;font-weight:900;font-size:24px;padding:10px 22px;border-radius:999px;box-shadow:0 6px 20px rgba(0,0,0,.35);animation:dvF 1.6s ease forwards;white-space:nowrap}
 .dv-flash.x{background:#fff;color:#7f1d1d}
 @keyframes dvF{0%{opacity:0;transform:translate(-50%,-50%) scale(.5)}15%{opacity:1;transform:translate(-50%,-50%) scale(1.12)}25%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-70%) scale(1)}}
+/* ⚔️ شريط دعوة المبارزة (في كل الصفحات) */
+.dv-toast{position:fixed;top:calc(8px + env(safe-area-inset-top));left:10px;right:10px;z-index:9500;max-width:520px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:16px;background:#111827;color:#fff;box-shadow:0 10px 30px rgba(0,0,0,.35);animation:dvIn .35s cubic-bezier(.2,.9,.3,1.3)}
+.dv-toast.out{animation:dvOut .3s ease forwards}
+.dv-ti{font-size:26px}.dv-tt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.dv-tt b{font-size:14.5px}.dv-tt small{opacity:.75;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dv-tbar{display:block;height:3px;border-radius:2px;background:rgba(255,255,255,.2);overflow:hidden;margin-top:3px}.dv-tbar em{display:block;height:100%;background:#f59e0b;transition:width 1s linear}
+.dv-tok{border:0;border-radius:12px;background:#16a34a;color:#fff;font:inherit;font-weight:800;padding:8px 14px;cursor:pointer}
+.dv-tno{border:0;border-radius:50%;width:32px;height:32px;background:rgba(255,255,255,.15);color:#fff;font:inherit;cursor:pointer}
+@keyframes dvIn{from{transform:translateY(-120%);opacity:0}to{transform:none;opacity:1}}
+@keyframes dvOut{to{transform:translateY(-120%);opacity:0}}

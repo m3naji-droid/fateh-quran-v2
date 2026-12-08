@@ -330,11 +330,8 @@ export function mountPlayStudent(host, { me, toast = () => {}, confetti = () => 
     if (alive) draw();
     // ⚔️ مبارزة الدروس: يظهر للزملاء أنك متصل، وتصلك دعواتهم
     if (alive && cfg.duel !== false) {
-      DV = await import('./duel.js');
-      if (!alive) return;
-      offPres = DV.startPresence(me);
-      offInv = DV.watchInvites({ me, toast, confetti, sfx, onEnd: () => draw(), rematch: (opp) => duelPick(null, opp) });
-      draw();
+      DV = await import('./duel.js'); // الحضور والدعوات تعمل في كل صفحات الطالب (app.js)
+      if (alive) draw();
     }
   };
   load().catch((e) => { host.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`; });

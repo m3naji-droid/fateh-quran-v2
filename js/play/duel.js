@@ -93,11 +93,16 @@ export function watchInvites(ctx) {
     L.filter((d) => !seen.has(d.id) && Date.now() - Date.parse(d.at || 0) < (INVITE_S - 3) * 1000).forEach((d) => {
       seen.add(d.id);
       ctx.sfx?.ok?.();
-      const ov = overlay(`<div class="dv-wait"><div class="dv-big">${DUEL_GAMES[d.g]?.ic || '⚔️'}</div><h2>${esc(first2(d.a.name))} يتحداك!</h2>
-        <p class="muted">${esc(DUEL_GAMES[d.g]?.t || '')} في درس «${esc(d.lt)}»${d.a.cls ? ` · ${esc(d.a.cls)}` : ''}</p>
-        <div class="row" style="gap:10px;justify-content:center"><button type="button" class="btn primary" id="dvOk">⚔️ اقبل</button><button type="button" class="btn" id="dvNo">اعتذر</button></div><small class="muted" id="dvCd"></small></div>`);
+      // شريط صغير أعلى الشاشة لا يقطع ما يفعله الطالب
+      const ov = document.createElement('div'); ov.className = 'dv-toast'; ov.setAttribute('role', 'alertdialog');
+      ov.innerHTML = `<span class="dv-ti">${DUEL_GAMES[d.g]?.ic || '⚔️'}</span><div class="dv-tt"><b>${esc(first2(d.a.name))} يتحداك!</b><small>${esc(DUEL_GAMES[d.g]?.t || '')} · ${esc(d.lt)}</small><i class="dv-tbar"><em id="dvCd"></em></i></div>
+        <button type="button" class="dv-tok" id="dvOk">اقبل</button><button type="button" class="dv-tno" id="dvNo" aria-label="اعتذر">✕</button>`;
+      document.body.appendChild(ov);
+      try { navigator.vibrate?.([80, 60, 80]); } catch {}
       let left = Math.max(5, Math.round(INVITE_S - (Date.now() - Date.parse(d.at)) / 1000));
-      const tm = setInterval(() => { left--; const c = ov.querySelector('#dvCd'); if (c) c.textContent = `تنتهي الدعوة بعد ${ar(left)} ث`; if (left <= 0) { clearInterval(tm); ov.remove(); } }, 1000);
+      const full = left, bar = () => { const c = ov.querySelector('#dvCd'); if (c) c.style.width = Math.max(0, (left / full) * 100) + '%'; };
+      bar();
+      const tm = setInterval(() => { left--; bar(); if (left <= 0) { clearInterval(tm); ov.classList.add('out'); setTimeout(() => ov.remove(), 300); } }, 1000);
       ov.querySelector('#dvNo').onclick = () => { clearInterval(tm); ov.remove(); store.saveDuel(d.id, { status: 'decline' }).catch(() => {}); };
       ov.querySelector('#dvOk').onclick = async () => {
         clearInterval(tm);
