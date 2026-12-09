@@ -60,3 +60,32 @@ export class LivePlayer {
   }
   stop() { this.dead = true; this.mute(); this.q.forEach((u) => URL.revokeObjectURL(u)); this.q = []; }
 }
+
+/** يجمع مقاطع البث المباشر لمتنافس في تسجيل واحد (WAV أحادي ١٦ كيلوهرتز)،
+ *  احتياطاً إن لم يُحفظ تسجيله الكامل (لسماعه وتحليل تجويده). key مثل L_{mid}_{side}_{tb} */
+export async function stitchLive(tid, key, { max = 200, onProgress = () => {} } = {}) {
+  const SR = 16000, OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const parts = []; let miss = 0, len = 0;
+  for (let n = 1; n <= max && miss < 3; n++) {
+    const d = await store.getLiveChunk(tid, `${key}_${n}`).catch(() => null);
+    if (!d?.b64) { miss++; continue; }
+    miss = 0; onProgress(n);
+    try {
+      const ab = await b64ToBlob(d.b64, d.mime || 'audio/webm').arrayBuffer();
+      const ctx = new OAC(1, SR, SR);
+      const buf = await new Promise((res, rej) => { const p = ctx.decodeAudioData(ab, res, rej); if (p?.then) p.then(res, rej); });
+      // تحويل إلى ١٦ كيلوهرتز أحادي
+      const off = new OAC(1, Math.max(1, Math.ceil(buf.duration * SR)), SR), src = off.createBufferSource();
+      src.buffer = buf; src.connect(off.destination); src.start();
+      const x = (await off.startRendering()).getChannelData(0);
+      parts.push(x); len += x.length;
+    } catch (e) { console.warn('stitch chunk', n, e); }
+  }
+  if (!len) return null;
+  const all = new Float32Array(len); let o = 0; parts.forEach((p) => { all.set(p, o); o += p.length; });
+  const buf = new ArrayBuffer(44 + len * 2), v = new DataView(buf), str = (q, s) => { for (let i = 0; i < s.length; i++) v.setUint8(q + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + len * 2, true); str(8, 'WAVE'); str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, SR, true); v.setUint32(28, SR * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, len * 2, true);
+  for (let i = 0; i < len; i++) { const s = Math.max(-1, Math.min(1, all[i])); v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true); }
+  return new Blob([buf], { type: 'audio/wav' });
+}

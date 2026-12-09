@@ -117,6 +117,24 @@ import { CATS, defaultCatalog, mergeCatalog, findErr, makeMark, deduction, grade
 import { G, autoGrade, coverage, readEnd, gradeV2, capped, aiErrors } from './grading.js';
 import { train, predict, studentRates, riskyWords, weakRules, segmentRules, pack, ruleName, EXTRA, aiReliability } from './learn.js';
 import { aiEnabled, analyze as aiAnalyze, describe as aiDescribe, AI_NOTICE, health as aiHealth, setTokenProvider } from './tajweed-ai.js';
+/** 🎙️ تسجيل متنافس في مباراة الأبطال: المحفوظ كاملاً، وإلا يُجمع من مقاطع البث المباشر احتياطاً */
+async function heroAudio(tid, key, onProgress) {
+  const d = await store.getMatchAudio(tid, key).catch(() => null);
+  if (d?.b64) return { blob: b64ToBlob(d.b64, d.mime || 'audio/webm'), src: 'rec' };
+  const { stitchLive } = await import('./livecast.js');
+  const blob = await stitchLive(tid, 'L_' + key, { onProgress });
+  return blob ? { blob, src: 'live' } : null;
+}
+/** زر «استمع»: يشغّل تسجيل المتنافس (أو المجمّع من البث) */
+async function playHeroAudio(b, tid, key, label = '🔊 استمع') {
+  b.disabled = true; b.textContent = '⏳ يُجهَّز…';
+  try {
+    const x = await heroAudio(tid, key, (n) => (b.textContent = `⏳ يُجمع من البث (${ar(n)})…`));
+    if (!x) { toast('لا يوجد تسجيل محفوظ لهذه التلاوة، ولا مقاطع من البث المباشر.'); b.disabled = false; b.textContent = label; return; }
+    const u = URL.createObjectURL(x.blob), a = new Audio(u); a.play(); b.textContent = x.src === 'live' ? '▶ يُشغَّل (من البث)…' : '▶ يُشغَّل…';
+    a.onended = a.onerror = () => { b.disabled = false; b.textContent = label; URL.revokeObjectURL(u); };
+  } catch (e) { b.disabled = false; b.textContent = label; toast('تعذر التشغيل: ' + (e.code || e.message)); }
+}
 
 /* ================= أدوات عامة ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -246,7 +264,7 @@ function loadMonthTitles() {
 function arDec(x) { return ar(String(Math.round(x * 10) / 10).replace('.', '٫')); }
 function confirmBox(text, okLabel = 'حذف') {
   return new Promise((res) => {
-    openModal(`<h3>${esc(text)}</h3><div class="row" style="margin-top:20px"><button class="btn primary" id="cfYes">${esc(okLabel)}</button><button class="btn" id="cfNo">إلغاء</button></div>`, (m) => {
+    openModal(`<h3 style="white-space:pre-line">${esc(text)}</h3><div class="row" style="margin-top:20px"><button class="btn primary" id="cfYes">${esc(okLabel)}</button><button class="btn" id="cfNo">إلغاء</button></div>`, (m) => {
       $('#cfYes', m).onclick = () => { closeModal(); res(true); };
       $('#cfNo', m).onclick = () => { closeModal(); res(false); };
     });
@@ -1977,19 +1995,26 @@ function viewStudent(app) {
       return;
     }
     const p = sub.percent == null ? 0 : sub.percent;
-    let ai = null, pen = 0;
+    let ai = null, pen = 0, aiBlob = blob, src = blob ? 'rec' : 'none', saved = false;
     if (m.live) {
       store.setLive(heroT.id, m.id, side, { on: false, fin: true, tb: m.tb || 0 }).catch(() => {});
       body.innerHTML = '<div class="card stack"><b>🤖 جارٍ تحليل التجويد آلياً (إلزامي في هذه المرحلة)…</b><div class="small" id="hmAi"></div><div class="progress"><i class="indet"></i></div></div>';
-      if (blob && aiEnabled()) {
-        for (let k = 0; k < 2 && !ai; k++) { try { ai = await aiAnalyze(blob, { surah: m.surah, from: m.from, to: m.to }, (x) => { const el = $('#hmAi', body); if (el) el.textContent = x; }); } catch (e) { console.warn('ai', e); } }
+      // احتياط: لم يصل تسجيل كامل من الجهاز (يحدث في بعض أجهزة آيفون حين يعمل مسجّلان معاً) → نجمعه من مقاطع البث
+      if (!blob || blob.size < 2000) {
+        $('#hmAi', body) && ($('#hmAi', body).textContent = 'جارٍ تجهيز تسجيلك من البث…');
+        await new Promise((r) => setTimeout(r, 4000)); // آخر مقطع يُرفع
+        try { const { stitchLive } = await import('./livecast.js'); aiBlob = await stitchLive(heroT.id, `L_${m.id}_${side}_${m.tb || 0}`); src = aiBlob ? 'live' : 'none'; } catch (e) { console.warn('stitch', e); }
+      }
+      if (aiBlob && aiEnabled()) {
+        for (let k = 0; k < 2 && !ai; k++) { try { ai = await aiAnalyze(aiBlob, { surah: m.surah, from: m.from, to: m.to }, (x) => { const el = $('#hmAi', body); if (el) el.textContent = x; }); } catch (e) { console.warn('ai', e); } }
       }
       pen = ai ? Math.min(AI_MAX, (ai.errors?.length || 0) * AI_PENALTY) : 0;
-      if (blob) await store.saveMatchAudio(heroT.id, `${m.id}_${side}_${m.tb || 0}`, blob).catch(() => {});
+      // حفظ التسجيل الكامل (محاولتان)؛ إن تعذّر يبقى سماعه ممكناً من مقاطع البث
+      if (blob && blob.size >= 2000) for (let k = 0; k < 2 && !saved; k++) { try { saved = (await store.saveMatchAudio(heroT.id, `${m.id}_${side}_${m.tb || 0}`, blob)) !== false; } catch (e) { console.warn('save audio', e); } }
     }
     // التجويد إلزامي في المباشرة: إن تعذّر تحليله هنا تبقى النتيجة مبدئية، ويُكمله جهاز المعلم من التسجيل قبل حسم المباراة
-    const aiPend = m.live && !ai && !!blob && aiEnabled();
-    const r = { p, s: Math.max(0, Math.round((p - pen) * 10) / 10), wpm: sub.wpm || 0, dur: Math.round(dur || 0), at: new Date().toISOString(), ...(m.live ? { ai: ai ? ai.errors.length : null, pen, ...(aiPend ? { aiPend: 1 } : {}) } : {}) };
+    const aiPend = m.live && !ai && aiEnabled(); // التجويد إلزامي: بلا تحليل تبقى النتيجة مبدئية حتى يحلّلها المعلم
+    const r = { p, s: Math.max(0, Math.round((p - pen) * 10) / 10), wpm: sub.wpm || 0, dur: Math.round(dur || 0), at: new Date().toISOString(), ...(m.live ? { ai: ai ? ai.errors.length : null, pen, src, aud: saved ? 1 : 0, kb: Math.round((blob?.size || 0) / 1024), dev: { os: sub.dev?.os || '', br: sub.dev?.br || '' }, ...(aiPend ? { aiPend: 1 } : {}) } : {}) };
     body.innerHTML = '<div class="loading">جارٍ حفظ نتيجتك…</div>';
     try { await store.updateMatch(heroT.id, m.id, { [side === 'a' ? 'ra' : 'rb']: r }); } catch (e) { body.innerHTML = `<div class="notice">تعذر حفظ النتيجة: ${esc(e.code || e.message)}</div>`; return; }
     const x = { ...m, [side === 'a' ? 'ra' : 'rb']: r };
@@ -2061,7 +2086,7 @@ function viewStudent(app) {
         ${!m.done && sideOf(m, me.id) && !(sideOf(m, me.id) === 'a' ? m.ra : m.rb) ? `<button class="btn primary" type="button" id="hwGo" style="margin-top:12px">⚔️ ادخل المباراة${m.tb ? ' (جولة فاصلة)' : ''}</button>` : ''}
         ${fresh ? `<div class="card" style="margin-top:12px">نتيجتك: <b>${ar(fresh.s)}٪</b>${fresh.aiPend ? ' (مبدئية — ⏳ يُكمَل تحليل تجويدك ثم تُعتمد)' : fresh.pen ? ` (دقة ${ar(fresh.p)}٪، خصم تجويد ${ar(fresh.pen)})` : fresh.ai === 0 ? ' (تجويد بلا ملاحظات ✓)' : ''}</div>` : ''}`;
       $('#hwGo', app) && ($('#hwGo', app).onclick = () => openMatch(mid));
-      $$('[data-aud]', app).forEach((b) => (b.onclick = async () => { b.disabled = true; try { const d = await store.getMatchAudio(heroT.id, b.dataset.aud); if (!d) { toast('التسجيل غير متاح.'); b.disabled = false; return; } const a = new Audio(`data:${d.mime};base64,${d.b64}`); a.play(); b.textContent = '▶ يُشغَّل…'; a.onended = () => { b.disabled = false; b.textContent = '🔊 استمع لتلاوته'; }; } catch { b.disabled = false; } }));
+      $$('[data-aud]', app).forEach((b) => (b.onclick = () => playHeroAudio(b, heroT.id, b.dataset.aud, '🔊 استمع لتلاوته')));
       if (w && !paint.party && (w === me.id)) { paint.party = true; confetti(); }
     };
     hView = { refresh: () => { paint(); syncCheer(); } };
@@ -6649,34 +6674,57 @@ function viewTeacher(app) {
     });
     return out;
   }
-  /** 🎵 يُكمل تحليل التجويد الإلزامي الذي تعذّر على جهاز الطالب (من تسجيله المحفوظ)، قبل حسم المباراة */
+  /** 🎵 تحليل التجويد يدوياً بضغطة المعلم (لا شيء تلقائي): من التسجيل المحفوظ أو المجمّع من البث */
   const heroAiBusy = new Set();
-  async function heroAiSweep(x) {
-    if (!aiEnabled()) return;
-    for (const m of (D.hMatches?.[x.id] || []).filter((y) => y.live && !y.done)) {
-      for (const k of ['ra', 'rb']) {
-        const r = m[k], key = `${m.id}_${k === 'ra' ? 'a' : 'b'}_${m.tb || 0}`;
-        if (!r?.aiPend || heroAiBusy.has(key)) continue;
-        heroAiBusy.add(key);
-        try {
-          // مهلة ٣٠ دقيقة: إن تعطّل خادم التحليل لا تتجمّد البطولة، فتُعتمد النتيجة بلا خصم مع إشارة واضحة
-          const stale = Date.now() - new Date(r.at).getTime() > 30 * 60e3;
-          const giveUp = async () => { const nr = { ...r, ai: null, aiFail: 1 }; delete nr.aiPend; await store.updateMatch(x.id, m.id, { [k]: nr }); toast(`⚠️ تعذّر تحليل تجويد ${m[k === 'ra' ? 'a' : 'b'].name}؛ اعتُمدت الدقة وحدها.`); };
-          const d = await store.getMatchAudio(x.id, key);
-          if (!d) { if (stale) await giveUp(); continue; }
-          const blob = b64ToBlob(d.b64, d.mime || 'audio/webm');
-          const ai = await aiAnalyze(blob, { surah: m.surah, from: m.from, to: m.to }, () => {}).catch(() => null);
-          if (!ai) { if (stale) await giveUp(); continue; }
-          const pen = Math.min(AI_MAX, (ai.errors?.length || 0) * AI_PENALTY);
-          const nr = { ...r, ai: ai.errors?.length || 0, pen, s: Math.max(0, Math.round((r.p - pen) * 10) / 10) }; delete nr.aiPend;
-          await store.updateMatch(x.id, m.id, { [k]: nr });
-          toast(`🎵 اكتمل تحليل تجويد ${m[k === 'ra' ? 'a' : 'b'].name}: ${ar(nr.s)}٪`);
-        } catch (e) { console.warn('hero ai sweep', e); } finally { setTimeout(() => heroAiBusy.delete(key), 60e3); }
+  async function heroAiRun(tid, m, k, b) {
+    const r = m[k], P = m[k === 'ra' ? 'a' : 'b'], key = `${m.id}_${k === 'ra' ? 'a' : 'b'}_${m.tb || 0}`;
+    if (!r || r.pend || heroAiBusy.has(key)) return;
+    if (!aiEnabled()) return toast('التحليل الآلي غير مفعّل.');
+    heroAiBusy.add(key); const lbl = b.textContent; b.disabled = true; let asked = false;
+    try {
+      b.textContent = '⏳ يُحمَّل التسجيل…';
+      const x = await heroAudio(tid, key, (n) => (b.textContent = `⏳ يُجمع من البث (${ar(n)})…`));
+      if (!x) { toast(`لا يوجد تسجيل لـ${P.name}: لم يُحفظ تسجيله ولا مقاطع بثه، فلا يمكن تحليله.`); return; }
+      const ai = await aiAnalyze(x.blob, { surah: m.surah, from: m.from, to: m.to }, (t) => (b.textContent = '⏳ ' + t));
+      if (!ai) { toast('لم يُرجع الخادم نتيجة. أعد المحاولة بعد قليل.'); return; }
+      const n = ai.errors?.length || 0, pen = Math.min(AI_MAX, n * AI_PENALTY);
+      const nr = { ...r, ai: n, pen, s: Math.max(0, Math.round(((r.p ?? 0) - pen) * 10) / 10), aiBy: 'T', aiAt: new Date().toISOString(), ...(x.src === 'live' ? { src2: 'live' } : {}) }; delete nr.aiPend; delete nr.aiFail;
+      const other = m[k === 'ra' ? 'rb' : 'ra'];
+      const tm = { ...m, [k]: nr, done: false, winner: null };
+      const w = other && !other.aiPend ? matchWinner(tm) : null;
+      const flip = m.done && w && w !== 'tie' && w !== m.winner;
+      let msg = `${P.name}: ${n ? `${ar(n)} ${n <= 10 ? 'ملاحظات' : 'ملاحظة'} تجويد، خصم ${ar(pen)}` : 'بلا ملاحظات تجويد ✓'}.\nالنتيجة: ${ar(r.s)}٪ ← ${ar(nr.s)}٪${x.src === 'live' ? '\n(حُلّل من تسجيل البث المباشر لأن تسجيله الكامل لم يُحفظ)' : ''}`;
+      if (m.done && w === 'tie') msg += '\n\n⚖️ صارت النتيجتان متعادلتين، وسيبقى الفائز المعلن كما هو.';
+      if (flip) msg += `\n\n⚠️ تنقلب النتيجة: يصبح الفائز ${(w === m.a.pn ? m.a : m.b).name} بدل ${(m.winner === m.a.pn ? m.a : m.b).name}.`;
+      asked = true;
+      if (!(await confirmBox(msg, flip ? 'اعتمد وغيّر الفائز' : 'اعتمد النتيجة'))) return;
+      const patch = { [k]: nr };
+      if (flip) {
+        const ok = await heroFlip(tid, m, w); if (!ok) { toast('سُجّل التجويد، لكن لم يتغير الفائز لأن مباراته التالية بدأت.'); }
+        else patch.winner = w;
       }
+      await store.updateMatch(tid, m.id, patch);
+      toast(flip && patch.winner ? `🔄 اعتُمد التجويد وتغيّر الفائز إلى ${(w === m.a.pn ? m.a : m.b).name}. أبلغ المتسابقين.` : '🎵 اعتُمد تحليل التجويد.');
+    } catch (e) { toast('تعذر التحليل: ' + (e.code || e.message)); }
+    finally { heroAiBusy.delete(key); b.disabled = false; b.textContent = lbl; if (asked) manageTourney(tid); }
+  }
+  /** قلب الفائز بعد إعادة التحليل: يبدّل المتسابقَين في المباريات التالية إن لم تبدأ بعد */
+  async function heroFlip(tid, m, w) {
+    const ms = D.hMatches?.[tid] || [], oldW = m.winner === m.a.pn ? m.a : m.b, newW = w === m.a.pn ? m.a : m.b;
+    const later = ms.filter((y) => y.round > m.round && !y.bye && [y.a?.pn, y.b?.pn].some((pn) => pn === oldW.pn || pn === newW.pn));
+    if (later.some((y) => y.ra || y.rb || (y.startAt && new Date(y.startAt).getTime() < Date.now()))) return false;
+    const sw = (p) => (p?.pn === oldW.pn ? newW : p?.pn === newW.pn ? oldW : p);
+    for (const y of later) await store.updateMatch(tid, y.id, { a: sw(y.a), b: sw(y.b) });
+    const x = (D.tourneys || []).find((t) => t.id === tid);
+    if (x?.status === 'done' && !later.length) {
+      const t = {};
+      if (x.champion?.pn === oldW.pn) Object.assign(t, { champion: newW, runnerUp: oldW });
+      else if (x.third?.pn === oldW.pn) t.third = newW;
+      if (Object.keys(t).length) await store.saveTourney({ id: tid, ...t });
     }
+    return true;
   }
   async function heroTick(x) {
-    heroAiSweep(x);
     if (heroBusy || x.status !== 'running' || !D.hMatches?.[x.id]) return;
     if ((D.tourneys || []).some((t) => t.reg && t.reg === x.reg && t.id !== x.id && t.status === 'running' && !D.hMatches?.[t.id])) return; // ننتظر تحميل البطولات المكررة
     if (heroDups()[x.id]?.dup) return; // بطولة مكررة: لا تتقدم ولا ترسل إشعارات حتى تُحذف
@@ -6740,11 +6788,11 @@ function viewTeacher(app) {
       ${regAdminHtml()}
       <p class="small muted" style="margin:0">يتنافس كل طالبين من الصف نفسه، والفائز يستمر حتى يبقى بطل لكل صف، ثم قرعة بين أبطال الصفوف حتى بطل الأبطال. التقييم آلي بدقة الكلمات فقط ولا يتدخل المعلم. يختار البرنامج لكل متنافسَين مقطعاً من السور التي تحددها بعدد الآيات الذي تحدده لكل دور. النصف والنهائي ومباراة المركز الثالث مباشرة (${ar(LIVE_MIN)} دقائق) بمقطع مفاجئ وتحليل تجويد آلي إلزامي.</p>
       ${(() => { const DP = heroDups(), n = Object.values(DP).filter((d) => d.dup).length; return n ? `<div class="hr-dup"><b>⚠️ تكررت القرعة ${n === 1 ? 'مرة' : n === 2 ? 'مرتين' : `${ar(n)} مرات`}</b><span class="small">أُنشئت البطولة أكثر من مرة من تسجيل واحد بسبب خطأ أُصلح الآن. أبقينا التي سجّل فيها الطلاب أكثر (عليها ✅)، والمكررة متوقفة لا تتقدم ولا ترسل إشعارات. احذف المكررات لتختفي نقاطها من لوحة الشرف.</span><button class="btn sm danger" type="button" id="hrDupDel">🧹 احذف المكررات (${ar(n)})</button></div>` : ''; })()}
-      ${L.length ? `<ul class="kh-list">${L.slice(0, 8).map((x) => { const ms = D.hMatches?.[x.id] || [], need = ms.filter((m) => m.live && !m.done && !m.startAt).length, dp = heroDups()[x.id];
+      ${L.length ? `<ul class="kh-list">${L.slice(0, 8).map((x) => { const ms = D.hMatches?.[x.id] || [], need = ms.filter((m) => m.live && !m.done && !m.startAt).length + ms.filter((m) => m.ra?.aiPend || m.rb?.aiPend).length, dp = heroDups()[x.id];
         const meta = `<span class="small muted">أُنشئت ${esc(ar(new Date(x.createdAt || 0).toLocaleString('ar', { weekday: 'long', hour: 'numeric', minute: '2-digit' })))} · 🎙️ ${(() => { const k = recN(ms); return k === 0 ? 'لا تسجيلات' : k === 1 ? 'تسجيل واحد' : k === 2 ? 'تسجيلان' : k <= 10 ? `${ar(k)} تسجيلات` : `${ar(k)} تسجيلاً`; })()}${dp ? (dp.dup ? ' · <b style="color:#b42318">مكررة ⏸</b>' : ' · <b style="color:#0d5c46">✅ المعتمدة</b>') : ''}</span>`;
         const wt = x.status === 'running' ? heroWaiting(ms) : [], WHY = { pend: '🎧 تسجيل بانتظار تقييمك (من تبويب التحديات والمسابقات)', tb: '⚖️ جولة فاصلة بعد التعادل', ext: '⏳ تمديد سابق', open: '⏱️ لم يسلّم', live: '📺 مباراة مباشرة' };
         const wHtml = wt.length ? `<details class="hr-wait"><summary>⏳ الدور التالي ينتظر ${wt.length === 1 ? 'مباراة واحدة' : wt.length === 2 ? 'مباراتين' : `${ar(wt.length)} مباريات`}</summary>${wt.map((w) => `<div class="small">• ${esc(w.m.a?.name || '')} × ${esc(w.m.b?.name || '')}: ${WHY[w.why]}${w.why === 'open' || w.why === 'tb' || w.why === 'ext' ? `${w.who.length ? ` (${w.who.map(esc).join(' و')})` : ''}، ${w.over ? 'انتهت المهلة وتُحسم الآن' : `حتى ${ar(new Date(w.until).toLocaleString('ar', { weekday: 'long', hour: 'numeric', minute: '2-digit' }))}`}` : ''}</div>`).join('')}</details>` : '';
-        return `<li${dp?.dup ? ' class="hr-li-dup"' : ''}><div><b>${esc(x.name)}</b><span class="small muted">${esc(stageLabel(x, ms))}${x.champion ? ` · البطل: ${esc(x.champion.name)}` : ''}</span>${!dp?.dup && roundEndTxt(x, ms) ? `<span class="hr-end">${esc(roundEndTxt(x, ms))}</span>` : ''}${meta}${dp?.dup ? '' : wHtml}${need ? `<span class="pill warn">📅 ${need === 1 ? 'مباراة مباشرة تنتظر موعداً' : `${ar(need)} مباريات مباشرة تنتظر مواعيدها`}</span>` : ''}</div>
+        return `<li${dp?.dup ? ' class="hr-li-dup"' : ''}><div><b>${esc(x.name)}</b><span class="small muted">${esc(stageLabel(x, ms))}${x.champion ? ` · البطل: ${esc(x.champion.name)}` : ''}</span>${!dp?.dup && roundEndTxt(x, ms) ? `<span class="hr-end">${esc(roundEndTxt(x, ms))}</span>` : ''}${meta}${dp?.dup ? '' : wHtml}${(() => { const k = ms.reduce((n, m) => n + (m.ra?.aiPend ? 1 : 0) + (m.rb?.aiPend ? 1 : 0), 0); return k ? `<span class="pill warn">🎵 ${k === 1 ? 'تلاوة تنتظر' : `${ar(k)} تلاوات تنتظر`} تحليل التجويد: اضغط «إدارة» ثم «حلّل»</span>` : ''; })()}${need ? `<span class="pill warn">📅 ${need === 1 ? 'مباراة مباشرة تنتظر موعداً' : `${ar(need)} مباريات مباشرة تنتظر مواعيدها`}</span>` : ''}</div>
         <div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn sm${need ? ' gold' : ''}" type="button" data-hrv="${esc(x.id)}">إدارة</button>${x.status === 'done' ? `<button class="btn sm gold" type="button" data-hrc="${esc(x.id)}">🏅 الشهادات</button>` : ''}<button class="btn sm danger" type="button" data-hrd="${esc(x.id)}">حذف</button></div></li>`; }).join('')}</ul>` : ''}`;
     $('#hrNew', host) && ($('#hrNew', host).onclick = newTourney);
     wireRegAdmin(host);
@@ -6844,13 +6892,27 @@ function viewTeacher(app) {
       const ms = D.hMatches?.[tid] || [];
       view = view || (ms.some((y) => y.stage === 'inter') ? 'inter' : x.classIds[0]);
       const need = ms.filter((y) => y.live && !y.done);
-      $('#hmgBody', m).innerHTML = `<p class="small muted" style="margin:0">${esc(stageLabel(x, ms))}${x.champion ? ` · 🏆 ${esc(x.champion.name)}` : ''}</p>${roundEndTxt(x, ms) ? `<p class="hr-end" style="margin:0">${esc(roundEndTxt(x, ms))}</p>` : ''}
+      const tj = ms.filter((y) => y.live && !y.bye && (y.ra || y.rb));
+      const tjSt = (r) => !r ? '<span class="muted">لم يسلّم</span>' : r.pend ? '⏳ بانتظار تقييمك' : r.aiPend ? '<b style="color:#b45309">⏳ ينتظر تحليلك</b>' : r.ai > 0 ? `${ar(r.ai)} ملاحظة، خصم ${ar(r.pen)}${r.aiBy ? ' (حلّلتَه)' : ''}` : r.ai === 0 ? 'بلا ملاحظات ✓' : '<b style="color:#b91c1c">⚠️ لم يُحلَّل</b>';
+      const tjHtml = tj.length ? `<div class="card stack" style="gap:8px"><b>🎵 تجويد المباريات المباشرة</b><p class="small muted" style="margin:0">التحليل لا يجري إلا حين تضغط «حلّل». ويمكنك إعادة تحليل أي تلاوة، وتُعرض عليك النتيجة قبل اعتمادها.</p>
+        ${tj.map((y) => `<div class="stack" style="gap:4px;border-top:1px solid var(--line,#e5e7eb);padding-top:6px"><small class="muted">${esc(kindLabel(y))}${y.done ? ` · فاز ${esc((y.winner === y.a.pn ? y.a : y.b).name)}` : ' · ⏳ لم تُحسم'}</small>
+          ${['ra', 'rb'].map((k) => { const r = y[k], P = y[k === 'ra' ? 'a' : 'b'], key = `${y.id}_${k === 'ra' ? 'a' : 'b'}_${y.tb || 0}`; return `<div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap"><span><b>${esc(P.name)}</b> ${r && !r.pend ? `${ar(r.s)}٪` : ''} <small>${tjSt(r)}</small>${r && r.aud === 0 ? ' <small class="muted">(لم يُحفظ تسجيله الكامل)</small>' : ''}</span>
+            ${r && !r.pend ? `<span class="row" style="gap:4px"><button class="btn sm ghost" type="button" data-tjp="${esc(key)}">🔊 استمع</button><button class="btn sm ${r.aiPend || r.ai == null ? 'primary' : 'ghost'}" type="button" data-tja="${esc(y.id)}|${k}">🎵 ${r.ai == null ? 'حلّل' : 'أعد التحليل'}</button>${r.aiPend ? `<button class="btn sm ghost" type="button" data-tjs="${esc(y.id)}|${k}">اعتمد بلا تجويد</button>` : ''}</span>` : ''}</div>`; }).join('')}</div>`).join('')}</div>` : '';
+      $('#hmgBody', m).innerHTML = tjHtml + `<p class="small muted" style="margin:0">${esc(stageLabel(x, ms))}${x.champion ? ` · 🏆 ${esc(x.champion.name)}` : ''}</p>${roundEndTxt(x, ms) ? `<p class="hr-end" style="margin:0">${esc(roundEndTxt(x, ms))}</p>` : ''}
         ${need.length ? `<div class="card stack" style="gap:8px"><b>📺 المباريات المباشرة</b>${need.map((y) => `<div class="row" style="justify-content:space-between;gap:6px"><span>${esc(y.a.name)} ⚔️ ${esc(y.b.name)} <small class="muted">${y.third ? '🥉 ' : y.kind === 'final' ? '🏆 ' : ''}${esc(kindLabel(y))} · ${esc(hRange(y, { reveal: true }))}${y.surprise ? ' 🔒' : ''}</small></span>
           <span class="row" style="gap:4px"><input type="datetime-local" data-dt="${esc(y.id)}" value="${y.startAt ? toLocalInput(y.startAt) : ''}"><button class="btn sm primary" type="button" data-sch="${esc(y.id)}">${y.startAt ? 'غيّر الموعد' : 'حدد الموعد'}</button>${y.startAt ? `<button class="btn sm gold" type="button" data-proj="${esc(y.id)}">📺 اعرض</button>` : ''}</span></div>`).join('')}</div>` : ''}
         <div class="hero-tabs">${x.classIds.map((c) => `<button type="button" class="chip${view === c ? ' on' : ''}" data-v="${esc(c)}">${esc(className(c))}</button>`).join('')}<button type="button" class="chip${view === 'inter' ? ' on' : ''}" data-v="inter">🌍 النخبة</button></div>
         ${bracketHtml(ms, { stage: view === 'inter' ? 'inter' : 'class', classId: view, me: null })}`;
       $$('[data-v]', m).forEach((b) => (b.onclick = () => { view = b.dataset.v; paint(m); }));
       $$('[data-proj]', m).forEach((b) => (b.onclick = () => heroProjector(tid, b.dataset.proj)));
+      $$('[data-tjp]', m).forEach((b) => (b.onclick = () => playHeroAudio(b, tid, b.dataset.tjp)));
+      $$('[data-tja]', m).forEach((b) => (b.onclick = () => { const [id, k] = b.dataset.tja.split('|'); const y = ms.find((z) => z.id === id); if (y) heroAiRun(tid, y, k, b); }));
+      $$('[data-tjs]', m).forEach((b) => (b.onclick = async () => {
+        const [id, k] = b.dataset.tjs.split('|'), y = ms.find((z) => z.id === id); if (!y) return;
+        const go = await confirmBox(`اعتماد نتيجة ${(k === 'ra' ? y.a : y.b).name} بالدقة وحدها بلا خصم تجويد؟ تُحسم المباراة بعدها.`, 'اعتمد');
+        if (go) { const nr = { ...y[k], ai: null, aiFail: 1 }; delete nr.aiPend; try { await store.updateMatch(tid, id, { [k]: nr }); toast('اعتُمدت النتيجة.'); } catch (e) { toast('تعذر الحفظ: ' + (e.code || e.message)); } }
+        manageTourney(tid);
+      }));
       $$('[data-sch]', m).forEach((b) => (b.onclick = async () => {
         const v = $(`[data-dt="${b.dataset.sch}"]`, m).value; if (!v) return toast('اختر الموعد أولاً.');
         const at = new Date(v); if (at < Date.now() - 60e3) return toast('الموعد في الماضي.');
@@ -7003,7 +7065,9 @@ function viewTeacher(app) {
         <div class="small rev-why">${esc(WHY[x.r.why] || 'السبب غير مسجّل (تسجيل قبل التحديث)')}${x.r.dev?.os ? ` · <span class="muted">📱 ${esc({ iOS: 'آيفون', Android: 'أندرويد' }[x.r.dev.os] || x.r.dev.os)} · ${esc(x.r.dev.br || '')}</span>` : ''}</div></div>
         <div class="row" style="gap:6px"><button class="btn sm" type="button" data-rvp="${i}">🔊 استمع</button><input type="number" min="0" max="100" inputmode="numeric" placeholder="٪" data-rvv="${i}" style="width:80px" aria-label="نسبة الدقة"><button class="btn sm primary" type="button" data-rvs="${i}">حفظ</button></div></li>`).join('')}</ul>`;
     host.querySelectorAll('[data-rvp]').forEach((b) => (b.onclick = async () => {
-      const x = L[+b.dataset.rvp]; b.disabled = true;
+      const x = L[+b.dataset.rvp];
+      if (x.kind !== 'ch') return playHeroAudio(b, x.tid, `${x.id}_${x.k === 'ra' ? 'a' : 'b'}_${x.m.tb || 0}`);
+      b.disabled = true;
       try {
         const d = x.kind === 'ch' ? await store.getChAudio(x.id, x.k) : await store.getMatchAudio(x.tid, `${x.id}_${x.k === 'ra' ? 'a' : 'b'}_${x.m.tb || 0}`);
         if (!d) { toast('التسجيل غير متاح.'); b.disabled = false; return; }

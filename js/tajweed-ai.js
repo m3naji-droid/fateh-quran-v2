@@ -22,7 +22,7 @@ export async function analyze(blob, rng, onProgress = () => {}, signal, stat = {
 }
 async function analyze0(blob, { surah, from, to }, onProgress, signal, stat) {
   const fd = new FormData();
-  fd.append('file', blob, 'recitation.' + ((blob.type || '').includes('mp4') ? 'mp4' : 'webm'));
+  fd.append('file', blob, 'recitation.' + ((blob.type || '').includes('mp4') ? 'mp4' : (blob.type || '').includes('wav') ? 'wav' : 'webm'));
   fd.append('surah', surah);
   fd.append('start', from);
   fd.append('end', to);
