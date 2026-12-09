@@ -164,6 +164,9 @@ const local = {
   // 🎙️ البث المباشر لتلاوة المتنافس: مقاطع قصيرة متتالية
   async saveLiveChunk(tid, key, blob) { const m = LS.get('tlchunk', {}); m[tid + '/' + key] = { b64: await blobToB64(blob), mime: blob.type }; try { LS.set('tlchunk', m); } catch {} },
   async getLiveChunk(tid, key) { return LS.get('tlchunk', {})[tid + '/' + key] || null; },
+  // 👀 عدّاد المشاهدين: نبضة لكل مشاهد
+  async pingWatch(tid, mid, pn) { const m = LS.get('twatch', {}); m[`${tid}/${mid}/${pn}`] = Date.now(); LS.set('twatch', m); },
+  async countWatch(tid, mid) { const m = LS.get('twatch', {}), t = Date.now() - 50e3; return Object.entries(m).filter(([k, v]) => k.startsWith(`${tid}/${mid}/`) && v >= t).length; },
   async saveChAudio(cid, side, blob) { const m = LS.get('chaudio', {}); m[cid + '/' + side] = { b64: await blobToB64(blob), mime: blob.type }; try { LS.set('chaudio', m); } catch {} return true; },
   async getChAudio(cid, side) { return LS.get('chaudio', {})[cid + '/' + side] || null; },
   async listSeasons() { return LS.get('seasons', []); },
@@ -675,6 +678,9 @@ async function makeCloud() {
     async saveMatchAudio(tid, key, blob) { const b64 = await blobToB64(blob), P = 900000, n = Math.ceil(b64.length / P); if (n > 12) return false; for (let k = 1; k < n; k++) await setDoc(doc(db, 'tourneys', tid, 'audio', key + '_p' + k), { b64: b64.slice(k * P, (k + 1) * P) }); await setDoc(doc(db, 'tourneys', tid, 'audio', key), { b64: b64.slice(0, P), mime: blob.type, parts: n }); return true; },
     async saveChAudio(cid, side, blob) { const b64 = await blobToB64(blob), P = 900000, n = Math.ceil(b64.length / P); if (n > 12) return false; for (let k = 1; k < n; k++) await setDoc(doc(db, 'challenges', cid, 'audio', side + '_p' + k), { b64: b64.slice(k * P, (k + 1) * P) }); await setDoc(doc(db, 'challenges', cid, 'audio', side), { b64: b64.slice(0, P), mime: blob.type, parts: n }); return true; },
     async getChAudio(cid, side) { await ensureAnon(); const d = await getDoc(doc(db, 'challenges', cid, 'audio', side)); if (!d.exists()) return null; const m = d.data(); let b64 = m.b64; for (let k = 1; k < (m.parts || 1); k++) { const p = await getDoc(doc(db, 'challenges', cid, 'audio', side + '_p' + k)); b64 += p.exists() ? p.data().b64 : ''; } return { ...m, b64 }; },
+    // 👀 كل مشاهد له وثيقة صغيرة (لا يكتب الجميع في وثيقة واحدة)
+    async pingWatch(tid, mid, pn) { await setDoc(doc(db, 'tourneys', tid, 'live', `w_${mid}_${pn}`), { mid, at: Date.now() }); },
+    async countWatch(tid, mid) { await ensureAnon(); const t = Date.now() - 50e3; return (await getDocs(query(collection(db, 'tourneys', tid, 'live'), where('mid', '==', mid)))).docs.filter((d) => (d.data().at || 0) >= t).length; },
     async saveLiveChunk(tid, key, blob) { await setDoc(doc(db, 'tourneys', tid, 'audio', key), { b64: await blobToB64(blob), mime: blob.type || '' }); },
     async getLiveChunk(tid, key) { const d = await getDoc(doc(db, 'tourneys', tid, 'audio', key)); return d.exists() ? d.data() : null; },
     async getMatchAudio(tid, key) { await ensureAnon(); const d = await getDoc(doc(db, 'tourneys', tid, 'audio', key)); if (!d.exists()) return null; const m = d.data(); let b64 = m.b64; for (let k = 1; k < (m.parts || 1); k++) { const p = await getDoc(doc(db, 'tourneys', tid, 'audio', key + '_p' + k)); b64 += p.exists() ? p.data().b64 : ''; } return { ...m, b64 }; },

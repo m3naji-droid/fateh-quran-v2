@@ -1931,7 +1931,7 @@ function viewStudent(app) {
           const phase = !m.startAt ? 'لم يحدد المعلم الموعد بعد.' : now < T.aStart ? (side === 'a' ? `تبدأ أنت أولاً ${fmtTimeOf(m.startAt)}، ثم يقرأ ${oth}.` : `يبدأ ${oth} أولاً ${fmtTimeOf(m.startAt)}، ثم دورك. لن تسمعه ولن ترى مقطعه.`)
             : T.turn === 'a' ? `🎙️ ${oth} يقرأ الآن… استعد، دورك بعده (لا تسمعه ولا ترى المقطع).` : `⏳ انتهى ${oth}، استعد! يبدأ دورك بعد لحظات.`;
           const el = $('#hmWait', body);
-          if (!el) { body.innerHTML = `<div class="card stack hero-wait" id="hmWait"></div><div id="hmCheer" class="card" style="margin-top:12px"></div>`; offCheer = mountCheer($('#hmCheer', body), { tid: heroT.id, m, me, canSend: false, title: false }); }
+          if (!el) { body.innerHTML = `<span class="hw-viewers" id="hmV" hidden></span><div class="card stack hero-wait" id="hmWait"></div><div id="hmCheer" class="card" style="margin-top:12px"></div>`; offCheer = mountCheer($('#hmCheer', body), { tid: heroT.id, m, me, canSend: false, title: false }); watchCount(mid, $('#hmV', body)); }
           $('#hmWait', body).innerHTML = `<b>📺 مباراة مباشرة بالدور</b><p style="margin:0">${phase}</p>${m.startAt ? `<div class="hero-count" id="hmCount">${ar(Math.floor(s / 60))}:${ar(String(s % 60).padStart(2, '0'))}</div>` : ''}<span class="small muted">لكل منكما ${ar(TURN_MIN)} دقائق، والمقطع مفاجأة يُكشف عند بدء دورك. ابقَ في هذه الصفحة، وسيُفتح التسميع تلقائياً.</span>`;
           if (m.startAt && now >= st) { clearInterval(iv); offLive?.(); stopCheer(); openMatch(mid); }
         };
@@ -2001,11 +2001,22 @@ function viewStudent(app) {
     watchMatch(m.id, r);
   }
   const LIVE_S = {}; // آخر وثيقة بث لكل مباراة (لمعرفة نهاية دور الأول)
+  /** 👀 عدّاد المشاهدين: يحدّث العنصر el كل ٢٠ ثانية، ويرسل نبضة إن كان مشاهداً (ليس متنافساً) */
+  function watchCount(mid, el, { ping = false } = {}) {
+    let dead = false;
+    const run = async () => {
+      if (dead || !el.isConnected) { dead = true; clearInterval(t); return; }
+      if (ping) store.pingWatch(heroT.id, mid, me.id).catch(() => {});
+      try { const n = await store.countWatch(heroT.id, mid); el.hidden = !n; el.textContent = `👀 ${n === 1 ? 'مشاهد واحد' : n === 2 ? 'مشاهدان' : n <= 10 ? ar(n) + ' يشاهدون' : ar(n) + ' مشاهداً'} الآن`; } catch {}
+    };
+    const t = setInterval(run, 20000); setTimeout(run, ping ? 300 : 1500);
+    return () => { dead = true; clearInterval(t); };
+  }
   /** متابعة مباراة: السباق المباشر، ثم النتيجة وإعادة الاستماع */
   function watchMatch(mid, fresh = null) {
     comp?.destroy(); comp = null; offLive?.(); stopCheer();
     const box = document.createElement('div');
-    app.innerHTML = `<div class="page-head"><div><button class="btn sm ghost" id="hwBack" type="button">→ رجوع</button><h1 id="hwT"></h1><p class="muted" id="hwS" style="margin:4px 0 0"></p></div></div><div id="hwLive"></div><div id="hwBody"></div><div id="hwCheer" class="card" style="margin-top:12px" hidden></div>`;
+    app.innerHTML = `<div class="page-head"><div><button class="btn sm ghost" id="hwBack" type="button">→ رجوع</button><h1 id="hwT"></h1><p class="muted" id="hwS" style="margin:4px 0 0"></p><span class="hw-viewers" id="hwV" hidden></span></div></div><div id="hwLive"></div><div id="hwBody"></div><div id="hwCheer" class="card" style="margin-top:12px" hidden></div>`;
     let LP = {}, lpTb = -1, lpOn = false, lpWords = null;
     const stopLP = () => { Object.values(LP).forEach((p) => p.stop()); LP = {}; };
     $('#hwBack', app).onclick = () => { stopLP(); hView = null; offLive?.(); stopCheer(); tab = 'heroes'; draw(); };
@@ -2056,6 +2067,7 @@ function viewStudent(app) {
     if (m?.live) offLive = store.watchLive(heroT.id, mid, (d) => { live = d || {}; paint(); paintLive(); });
     const lvT = setInterval(() => { if (!$('#hwLive', app)) { clearInterval(lvT); stopLP(); return; } paintLive(); }, 5000);
     paint(); syncCheer(); paintLive();
+    if (m?.live && !m.done) watchCount(mid, $('#hwV', app), { ping: !sideOf(m, me.id) });
   }
 
   /* --- الموسم --- */

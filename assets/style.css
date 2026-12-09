@@ -2615,3 +2615,4 @@ html.car-on, html.car-on body { overflow: hidden; }
 .hl-w{border-radius:4px;padding:0 1px;transition:color .3s,background .3s}.hl-w.h{opacity:.45}.hl-w.c{color:#15803d}.hl-w.w{color:#b91c1c;background:#fee2e2}.hl-w.m{color:#9a3412;background:#ffedd5;text-decoration:line-through}
 .hl-w.cur{background:#fde68a;box-shadow:0 0 0 2px #f59e0b}
 .hl-ae{color:#a16207;font-size:.8em}
+.hw-viewers{display:inline-block;margin:6px 0 8px;padding:4px 12px;border-radius:999px;background:#fee2e2;color:#991b1b;font-weight:800;font-size:13px;animation:hwP 2.4s infinite}
