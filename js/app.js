@@ -6872,8 +6872,27 @@ function viewTeacher(app) {
     closeModal(); projOff?.();
     const x = D.tourneys.find((y) => y.id === tid);
     const el = document.createElement('div'); el.className = 'hero-proj'; document.body.appendChild(el);
-    const pb = document.createElement('div'), ch = document.createElement('div'); ch.className = 'hp-cheer'; el.append(pb, ch);
+    const pb = document.createElement('div'), ch = document.createElement('div'), lv = document.createElement('div'); ch.className = 'hp-cheer'; lv.className = 'hp-live'; el.append(pb, lv, ch);
     let live = {}, offL = null, view = null, chOff = null, chMid = null;
+    // 📖🔊 المعلم يرى نص المقطع يتلوّن ويسمع التلاوة مباشرة (وعلى شاشة العرض يسمعها الفصل)
+    let LP = {}, lpOn = false, lpKey = '', words = null, LPM = null, vT = 0;
+    const stopLP = () => { Object.values(LP).forEach((p) => p.stop()); LP = {}; };
+    const paintLive = async (m) => {
+      if (!m || !m.live || m.done || !m.startAt || Date.now() < new Date(m.startAt).getTime()) { if (lv.innerHTML) { lv.innerHTML = ''; stopLP(); } return; }
+      const tb = m.tb || 0, k0 = `${m.id}_${tb}`; if (k0 !== lpKey) { stopLP(); lpKey = k0; words = rangeWords(m.surah, m.from, m.to); }
+      LPM = LPM || (await import('./livecast.js'));
+      const cur = ['a', 'b'].find((k) => live[k]?.on && !live[k]?.fin && (live[k].tb || 0) === tb) || null;
+      ['a', 'b'].forEach((k) => { if ((live[k]?.tb || 0) !== tb) return; if (!LP[k]) LP[k] = new LPM.LivePlayer({ tid, key: `L_${m.id}_${k}_${tb}` }); if (live[k]?.n) LP[k].feed(live[k].n); });
+      Object.entries(LP).forEach(([k, p]) => { if (lpOn && k === cur && !p.on) p.listen(); if ((!lpOn || k !== cur) && p.on) p.mute(); });
+      if (!lv.querySelector('.hl-card')) { lv.innerHTML = `<div class="card hl-card"><div class="row" style="justify-content:space-between;gap:8px"><b id="hpWho"></b><span class="hw-viewers" id="hpV" hidden></span><button class="btn gold" type="button" id="hpAud"></button></div><div class="quran hl-txt big" id="hpTxt"></div></div>`; }
+      const st = cur ? live[cur].st || '' : '', pos = st.length;
+      $('#hpWho', lv).textContent = cur ? `🎙️ يقرأ الآن: ${cur === 'a' ? m.a.name : m.b.name}` : '⏳ بين الدورين…';
+      const ab = $('#hpAud', lv); ab.textContent = lpOn ? '🔇 أوقف الصوت' : '🔊 استمع مباشرة'; ab.onclick = () => { lpOn = !lpOn; paintLive(m); };
+      let la = 0;
+      $('#hpTxt', lv).innerHTML = words.map((w, i) => { let h = ''; if (la && w.ayah !== la) h = `<span class="hl-ae">﴿${ar(la)}﴾</span> `; la = w.ayah; const c = i < pos ? (st[i] === 'c' ? 'c' : st[i] === 'w' ? 'w' : st[i] === 'm' ? 'm' : '') : i === pos && cur ? 'cur' : 'h'; return `${h}<span class="hl-w ${c}">${esc(w.text)}</span>`; }).join(' ') + `<span class="hl-ae">﴿${ar(la)}﴾</span>`;
+      const cw = lv.querySelector('.hl-w.cur'); if (cw) { const box = $('#hpTxt', lv); box.scrollTop = Math.max(0, cw.offsetTop - box.offsetTop - 80); }
+      if (Date.now() - vT > 20000) { vT = Date.now(); store.countWatch(tid, m.id).then((n) => { const v = $('#hpV', lv); if (v) { v.hidden = !n; v.textContent = `👀 ${ar(n)} يشاهدون`; } }).catch(() => {}); }
+    };
     const pickLive = () => mid || (D.hMatches[tid] || []).find((y) => y.live && !y.done && y.startAt && new Date(y.startAt) - Date.now() < 15 * 60e3)?.id || null;
     const paint = () => {
       const ms = D.hMatches[tid] || [], cur = pickLive(), m = cur && ms.find((y) => y.id === cur);
@@ -6889,6 +6908,7 @@ function viewTeacher(app) {
       $('.hp-x', el).onclick = () => projOff();
       $$('[data-v]', el).forEach((b) => (b.onclick = () => { view = b.dataset.v; paint(); }));
       if (m?.done && !paint.party) { paint.party = true; confetti(); }
+      paintLive(m);
       // تشجيع الجمهور على شاشة العرض طوال المباراة المباشرة
       const cheerM = m && m.live && !m.done && m.b ? m : null;
       if (cheerM && chMid !== cheerM.id) { chOff?.(); chOff = mountCheer(ch, { tid, m: cheerM, big: true, title: false }); chMid = cheerM.id; }
@@ -6897,7 +6917,7 @@ function viewTeacher(app) {
     const iv = setInterval(paint, 1000);
     const key = (e) => { if (e.key === 'Escape') projOff(); };
     document.addEventListener('keydown', key);
-    projOff = () => { clearInterval(iv); offL?.(); chOff?.(); el.remove(); document.removeEventListener('keydown', key); projOff = null; };
+    projOff = () => { clearInterval(iv); offL?.(); chOff?.(); stopLP(); el.remove(); document.removeEventListener('keydown', key); projOff = null; };
     try { el.requestFullscreen?.().catch(() => {}); } catch {}
     paint();
   }

@@ -2616,3 +2616,4 @@ html.car-on, html.car-on body { overflow: hidden; }
 .hl-w.cur{background:#fde68a;box-shadow:0 0 0 2px #f59e0b}
 .hl-ae{color:#a16207;font-size:.8em}
 .hw-viewers{display:inline-block;margin:6px 0 8px;padding:4px 12px;border-radius:999px;background:#fee2e2;color:#991b1b;font-weight:800;font-size:13px;animation:hwP 2.4s infinite}
+.hp-live{margin:12px auto;max-width:900px}.hp-live .hl-txt.big{font-size:32px;max-height:38vh;color:#111}
