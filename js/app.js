@@ -1802,13 +1802,25 @@ function viewStudent(app) {
       });
       if (!had && $('#stBody', app)) draw();
       if (heroPend) { const id = heroPend; heroPend = null; setTimeout(() => openMatch(id), 600); }
+      if (!loadHeroes.iv) loadHeroes.iv = setInterval(() => { if (liveSoon().length) paintHeroBar(); }, 30000);
     } catch (e) { console.warn('heroes', e); }
   }
   const myMatch = () => hM.filter((m) => !m.done && !m.bye && sideOf(m, me.id)).sort((a, b) => b.round - a.round)[0];
+  /** 📺 المباريات المباشرة القريبة (للمشاهدة والتشجيع من الصفحة الرئيسية): قبل موعدها بـ١٢ ساعة حتى انتهائها */
+  const liveSoon = () => (heroT?.status === 'running' ? hM.filter((m) => m.live && !m.done && m.b && m.startAt && !sideOf(m, me.id)).filter((m) => { const t = new Date(m.startAt).getTime(); return t - Date.now() < 12 * 3600e3 && Date.now() - t < 90 * 60e3; }).sort((a, b) => a.startAt.localeCompare(b.startAt)) : []);
+  function watchBarHtml() {
+    return liveSoon().slice(0, 3).map((m) => {
+      const t = new Date(m.startAt).getTime(), now = Date.now(), on = now >= t;
+      const left = Math.max(0, t - now), h = Math.floor(left / 3600e3), mi = Math.ceil((left % 3600e3) / 60e3);
+      const when = on ? '🔴 مباشر الآن' : left < 3600e3 ? `يبدأ بعد ${mi === 1 ? 'دقيقة' : mi === 2 ? 'دقيقتين' : mi <= 10 ? ar(mi) + ' دقائق' : ar(mi) + ' دقيقة'}` : `يبدأ ${fmtTimeOf(m.startAt)}${h < 12 ? ` (بعد ${h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : ar(h) + ' ساعات'})` : ''}`;
+      return `<button type="button" class="hero-watch${on ? ' on' : ''}" data-hwm="${esc(m.id)}"><span class="hw-ic">📺</span><span class="hw-tx"><b>${esc((stageLabel(heroT, hM) || '📺 مباراة مباشرة').replace(/^\S+\s/, ''))}: ${esc(m.a.name)} ⚔️ ${esc(m.b.name)}</b><small>${esc(when)} · ${esc(hRange(m))}</small></span><span class="hw-go">${on ? 'شاهد الآن' : 'ادخل وشجّع'}</span></button>`;
+    }).join('');
+  }
   function paintHeroBar() {
     const host = $('#heroBar', app); if (!host) return;
     const m = heroT?.status === 'running' && myMatch();
-    if (!m || tab !== 'tasks') { host.innerHTML = ''; return; }
+    if (tab !== 'tasks') { host.innerHTML = ''; return; }
+    if (!m) { host.innerHTML = watchBarHtml(); $$('[data-hwm]', host).forEach((b) => (b.onclick = () => { hView = {}; watchMatch(b.dataset.hwm); })); return; }
     const side = sideOf(m, me.id), other = side === 'a' ? m.b : m.a, mine = side === 'a' ? m.ra : m.rb;
     const when = m.live ? (m.startAt ? `📺 مباشرة ${fmtTimeOf(m.startAt)}` : 'مباراة مباشرة، ينتظر تحديد الموعد') : `حتى ${fmtTimeOf(m.deadline)}`;
     host.innerHTML = `<div class="hero-bar"><span class="hb-ico">🏆</span><div><b>الأبطال: ${mine ? 'سلّمت، بانتظار' : 'مباراتك ضد'} ${esc(other.name)}</b><span class="small">${esc(hRange(m))} · ${esc(when)}</span>${roundEndTxt(heroT, hM) ? `<span class="small hr-end-s">${esc(roundEndTxt(heroT, hM))}</span>` : ''}</div><button class="btn sm gold" type="button" id="hbGo">${mine ? 'المباراة' : 'ابدأ'}</button></div>`;
