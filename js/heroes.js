@@ -4,7 +4,9 @@
 import { ayahCount, surahName, toArabicDigits as ar } from './quran.js';
 
 export const TIE_GAP = 1;            // فرق أقل من ١٪ = تعادل
-export const LIVE_MIN = 10;          // نافذة النصف والنهائي بالدقائق
+export const TURN_MIN = 6;           // 🎙️ المباراة المباشرة بالدور: لكل متنافس ٦ دقائق، يبدأ «a» ثم «b»
+export const PREP_S = 20;            // استعداد الثاني بعد انتهاء الأول (ثوانٍ)
+export const LIVE_MIN = TURN_MIN * 2 + 2; // نافذة المباراة المباشرة كاملة بالدقائق
 export const MATCH_H = 24;           // مهلة كل مباراة قبل النصف النهائي بالساعات، بلا تمديد
 export const AI_PENALTY = 0.5;       // خصم كل ملاحظة تجويد آلية في النصف والنهائي
 export const AI_MAX = 15;            // أقصى خصم
@@ -13,8 +15,15 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const shuffle = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
-/** المقطع المفاجئ (النصف والثالث والنهائي) لا يُكشف قبل بدء المباراة */
-export const isHidden = (m, now = Date.now()) => !!(m?.surprise && m.live && (!m.startAt || now < new Date(m.startAt).getTime()));
+/** المقطع في المباريات المباشرة مفاجأة للجميع: لا يُكشف قبل بدء المباراة */
+export const isHidden = (m, now = Date.now()) => !!(m?.live && (!m.startAt || now < new Date(m.startAt).getTime()));
+/** موعد دور كل متنافس في المباراة المباشرة. live: وثيقة البث (تُعرف بها نهاية الأول مبكراً) */
+export function turnTimes(m, live = {}, now = Date.now()) {
+  const s = m.startAt ? new Date(m.startAt).getTime() : 0, aEnd = s + TURN_MIN * 60e3;
+  const A = live?.a, fin = A?.fin && (A.tb || 0) === (m.tb || 0) && A.at ? Math.min(Date.parse(A.at), aEnd) : (m.ra && m.ra.at ? Math.min(Date.parse(m.ra.at), aEnd) : null);
+  const bStart = (fin || aEnd) + PREP_S * 1000;
+  return { aStart: s, aEnd, bStart, bEnd: bStart + TURN_MIN * 60e3, aDone: !!fin || now >= aEnd, turn: !s || now < s ? null : now < (fin || aEnd) ? 'a' : now < bStart ? 'prep' : now < bStart + TURN_MIN * 60e3 ? 'b' : 'end' };
+}
 export const rangeText = (m, { reveal = false } = {}) => (!reveal && isHidden(m) ? `🎁 مقطع مفاجئ من ${ar(m.to - m.from + 1)} ${m.to - m.from + 1 <= 10 ? 'آيات' : 'آية'} يُكشف عند البدء`
   : `سورة ${surahName(m.surah)}${m.from === 1 && m.to === ayahCount(m.surah) ? '' : ` ${ar(m.from)}–${ar(m.to)}`}`);
 export const kindLabel = (m) => (m.kind === 'final' ? 'النهائي' : m.kind === 'third' ? 'مباراة المركز الثالث' : m.kind === 'semi' ? 'نصف النهائي' : `الدور ${ar(m.round)}`);

@@ -288,12 +288,12 @@ function markedText(r, q) {
   const tj = {}; aiErrors(r.ai).forEach((e) => (tj[e.i] = tj[e.i] || ruleName(e.r)));
   let html = '', lastA = 0;
   words.forEach((w, i) => {
-    if (lastA && w.ayah !== lastA) html += `<span class="ex-ae">۝${ar(lastA)}</span> `;
+    if (lastA && w.ayah !== lastA) html += `<span class="ex-ae">﴿${ar(lastA)}﴾</span> `;
     lastA = w.ayah;
     const c = i < q.k ? 'given' : st[i] === 'c' ? 'c' : st[i] === 'w' ? 'w' : st[i] === 'm' ? 'm' : '';
     html += `<span class="ex-w ${c}${tj[i] ? ' tj' : ''}"${tj[i] ? ` title="${esc(tj[i])}"` : ''}>${esc(w.text)}</span> `;
   });
-  return html + `<span class="ex-ae">۝${ar(lastA)}</span>`;
+  return html + `<span class="ex-ae">﴿${ar(lastA)}﴾</span>`;
 }
 
 /** النتيجة: الدرجة الكلية، والأسئلة، وتحليل التجويد. teacher: تعديل درجة كل سؤال */
