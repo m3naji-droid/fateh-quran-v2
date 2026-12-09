@@ -2409,7 +2409,16 @@ function viewStudent(app) {
       data = { retakes, activity, late, tasks: tasks.filter((t) => taskFor(t, me) && taskStarted(t)).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')), subs: subs.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')), classes };
     } catch (e) {
       console.error(e);
-      app.innerHTML = `<div class="empty">تعذر تحميل البيانات: ${esc(e.message)}</div>`;
+      // الحساب على هذا الجهاز لم يعد مربوطاً بسجل الطالب (أُعيد إنشاء حسابه أو تغيّر ربطه): يدخل من جديد بدل شاشة الخطأ
+      if (e.code === 'permission-denied' || /insufficient permissions/i.test(e.message || '')) {
+        try { await store.signOut(); } catch {}
+        session.set(null);
+        studentLogin(app, 'انتهت جلسة الدخول على هذا الجهاز. اختر صفك واسمك واكتب كلمة السر من جديد.');
+        return;
+      }
+      app.innerHTML = `<div class="empty">تعذر تحميل البيانات: ${esc(e.message)}<br><br><button class="btn" type="button" id="stRetry">↻ أعد المحاولة</button> <button class="btn ghost" type="button" id="stOutE">تسجيل الخروج</button></div>`;
+      $('#stRetry', app).onclick = () => load();
+      $('#stOutE', app).onclick = async () => { try { await store.signOut(); } catch {} session.set(null); render(); };
       return;
     }
     RW = { wallet: { spent: 0, bonus: 0 }, owned: [], ach: {}, look: null, ...(me.rankInfo?._rw || {}) };
