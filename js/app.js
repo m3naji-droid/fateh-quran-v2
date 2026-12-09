@@ -1985,9 +1985,11 @@ function viewStudent(app) {
         for (let k = 0; k < 2 && !ai; k++) { try { ai = await aiAnalyze(blob, { surah: m.surah, from: m.from, to: m.to }, (x) => { const el = $('#hmAi', body); if (el) el.textContent = x; }); } catch (e) { console.warn('ai', e); } }
       }
       pen = ai ? Math.min(AI_MAX, (ai.errors?.length || 0) * AI_PENALTY) : 0;
-      if (blob) store.saveMatchAudio(heroT.id, `${m.id}_${side}_${m.tb || 0}`, blob).catch(() => {});
+      if (blob) await store.saveMatchAudio(heroT.id, `${m.id}_${side}_${m.tb || 0}`, blob).catch(() => {});
     }
-    const r = { p, s: Math.max(0, Math.round((p - pen) * 10) / 10), wpm: sub.wpm || 0, dur: Math.round(dur || 0), at: new Date().toISOString(), ...(m.live ? { ai: ai ? ai.errors.length : null, pen } : {}) };
+    // التجويد إلزامي في المباشرة: إن تعذّر تحليله هنا تبقى النتيجة مبدئية، ويُكمله جهاز المعلم من التسجيل قبل حسم المباراة
+    const aiPend = m.live && !ai && !!blob && aiEnabled();
+    const r = { p, s: Math.max(0, Math.round((p - pen) * 10) / 10), wpm: sub.wpm || 0, dur: Math.round(dur || 0), at: new Date().toISOString(), ...(m.live ? { ai: ai ? ai.errors.length : null, pen, ...(aiPend ? { aiPend: 1 } : {}) } : {}) };
     body.innerHTML = '<div class="loading">جارٍ حفظ نتيجتك…</div>';
     try { await store.updateMatch(heroT.id, m.id, { [side === 'a' ? 'ra' : 'rb']: r }); } catch (e) { body.innerHTML = `<div class="notice">تعذر حفظ النتيجة: ${esc(e.code || e.message)}</div>`; return; }
     const x = { ...m, [side === 'a' ? 'ra' : 'rb']: r };
@@ -2051,13 +2053,13 @@ function viewStudent(app) {
       const w = m.done ? m.winner : null;
       const lane = (p, r, side) => { const L = live[side] || {}; const pct = r ? 100 : L.total ? Math.round((L.done / L.total) * 100) : 0; const acc = r ? r.s : L.done ? Math.round((L.ok / Math.max(1, L.done)) * 100) : 0;
         return `<div class="race-lane${w === p.pn ? ' win' : ''}"><div class="rl-name"><span data-lk="${esc(p.pn)}">${esc(p.name)}</span>${p.pn === me.id ? ' (أنت)' : ''} ${L.on && !r ? '<span class="rl-on">🎙️ يقرأ الآن</span>' : ''}</div>
-          <div class="rl-track"><i style="width:${pct}%"></i><span>${r?.pend ? '⏳ بانتظار تقييم المعلم لتسجيله' : r ? `النتيجة ${ar(r.s)}٪${r.pen ? ` (دقة ${ar(r.p)}٪ − تجويد ${ar(r.pen)})` : ''}` : L.total ? `${ar(pct)}٪ من المقطع · دقة ${ar(acc)}٪` : 'لم يبدأ بعد'}</span></div>
+          <div class="rl-track"><i style="width:${pct}%"></i><span>${r?.pend ? '⏳ بانتظار تقييم المعلم لتسجيله' : r ? `النتيجة ${ar(r.s)}٪${r.aiPend ? ' (مبدئية: ⏳ يُحلَّل التجويد)' : r.pen ? ` (دقة ${ar(r.p)}٪ − تجويد ${ar(r.pen)})` : m.live && r.ai === 0 ? ' (تجويد بلا ملاحظات ✓)' : m.live && r.ai === null ? ' (لم يُحلَّل التجويد)' : ''}` : L.total ? `${ar(pct)}٪ من المقطع · دقة ${ar(acc)}٪` : 'لم يبدأ بعد'}</span></div>
           ${r && (m.live || r.pend) ? `<button class="btn sm" type="button" data-aud="${esc(`${m.id}_${side}_${m.tb || 0}`)}">🔊 استمع لتلاوته</button>` : ''}</div>`; };
       $('#hwBody', app).innerHTML = `<div class="race">${lane(m.a, m.ra, 'a')}${m.b ? lane(m.b, m.rb, 'b') : ''}</div>
         ${w ? `<div class="hero-res">🏆 الفائز: <b>${esc(w === m.a.pn ? m.a.name : m.b.name)}</b>${m.draw ? ' (بالقرعة لغياب الطرفين)' : ''}</div>` : (m.ra || m.rb) ? '<div class="small muted">بانتظار الطرف الآخر…</div>' : ''}
         ${(m.hist || []).length ? `<details><summary class="small">الجولات السابقة (تعادل)</summary>${m.hist.map((h) => `<div class="small">${esc(hRange(h))}: ${ar(h.ra?.s ?? 0)}٪ مقابل ${ar(h.rb?.s ?? 0)}٪</div>`).join('')}</details>` : ''}
         ${!m.done && sideOf(m, me.id) && !(sideOf(m, me.id) === 'a' ? m.ra : m.rb) ? `<button class="btn primary" type="button" id="hwGo" style="margin-top:12px">⚔️ ادخل المباراة${m.tb ? ' (جولة فاصلة)' : ''}</button>` : ''}
-        ${fresh ? `<div class="card" style="margin-top:12px">نتيجتك: <b>${ar(fresh.s)}٪</b>${fresh.pen ? ` (دقة ${ar(fresh.p)}٪، خصم تجويد ${ar(fresh.pen)})` : ''}</div>` : ''}`;
+        ${fresh ? `<div class="card" style="margin-top:12px">نتيجتك: <b>${ar(fresh.s)}٪</b>${fresh.aiPend ? ' (مبدئية — ⏳ يُكمَل تحليل تجويدك ثم تُعتمد)' : fresh.pen ? ` (دقة ${ar(fresh.p)}٪، خصم تجويد ${ar(fresh.pen)})` : fresh.ai === 0 ? ' (تجويد بلا ملاحظات ✓)' : ''}</div>` : ''}`;
       $('#hwGo', app) && ($('#hwGo', app).onclick = () => openMatch(mid));
       $$('[data-aud]', app).forEach((b) => (b.onclick = async () => { b.disabled = true; try { const d = await store.getMatchAudio(heroT.id, b.dataset.aud); if (!d) { toast('التسجيل غير متاح.'); b.disabled = false; return; } const a = new Audio(`data:${d.mime};base64,${d.b64}`); a.play(); b.textContent = '▶ يُشغَّل…'; a.onended = () => { b.disabled = false; b.textContent = '🔊 استمع لتلاوته'; }; } catch { b.disabled = false; } }));
       if (w && !paint.party && (w === me.id)) { paint.party = true; confetti(); }
@@ -6647,7 +6649,34 @@ function viewTeacher(app) {
     });
     return out;
   }
+  /** 🎵 يُكمل تحليل التجويد الإلزامي الذي تعذّر على جهاز الطالب (من تسجيله المحفوظ)، قبل حسم المباراة */
+  const heroAiBusy = new Set();
+  async function heroAiSweep(x) {
+    if (!aiEnabled()) return;
+    for (const m of (D.hMatches?.[x.id] || []).filter((y) => y.live && !y.done)) {
+      for (const k of ['ra', 'rb']) {
+        const r = m[k], key = `${m.id}_${k === 'ra' ? 'a' : 'b'}_${m.tb || 0}`;
+        if (!r?.aiPend || heroAiBusy.has(key)) continue;
+        heroAiBusy.add(key);
+        try {
+          // مهلة ٣٠ دقيقة: إن تعطّل خادم التحليل لا تتجمّد البطولة، فتُعتمد النتيجة بلا خصم مع إشارة واضحة
+          const stale = Date.now() - new Date(r.at).getTime() > 30 * 60e3;
+          const giveUp = async () => { const nr = { ...r, ai: null, aiFail: 1 }; delete nr.aiPend; await store.updateMatch(x.id, m.id, { [k]: nr }); toast(`⚠️ تعذّر تحليل تجويد ${m[k === 'ra' ? 'a' : 'b'].name}؛ اعتُمدت الدقة وحدها.`); };
+          const d = await store.getMatchAudio(x.id, key);
+          if (!d) { if (stale) await giveUp(); continue; }
+          const blob = b64ToBlob(d.b64, d.mime || 'audio/webm');
+          const ai = await aiAnalyze(blob, { surah: m.surah, from: m.from, to: m.to }, () => {}).catch(() => null);
+          if (!ai) { if (stale) await giveUp(); continue; }
+          const pen = Math.min(AI_MAX, (ai.errors?.length || 0) * AI_PENALTY);
+          const nr = { ...r, ai: ai.errors?.length || 0, pen, s: Math.max(0, Math.round((r.p - pen) * 10) / 10) }; delete nr.aiPend;
+          await store.updateMatch(x.id, m.id, { [k]: nr });
+          toast(`🎵 اكتمل تحليل تجويد ${m[k === 'ra' ? 'a' : 'b'].name}: ${ar(nr.s)}٪`);
+        } catch (e) { console.warn('hero ai sweep', e); } finally { setTimeout(() => heroAiBusy.delete(key), 60e3); }
+      }
+    }
+  }
   async function heroTick(x) {
+    heroAiSweep(x);
     if (heroBusy || x.status !== 'running' || !D.hMatches?.[x.id]) return;
     if ((D.tourneys || []).some((t) => t.reg && t.reg === x.reg && t.id !== x.id && t.status === 'running' && !D.hMatches?.[t.id])) return; // ننتظر تحميل البطولات المكررة
     if (heroDups()[x.id]?.dup) return; // بطولة مكررة: لا تتقدم ولا ترسل إشعارات حتى تُحذف
@@ -6899,7 +6928,7 @@ function viewTeacher(app) {
       if (m && !offL) { offL = () => {}; offL = store.watchLive(tid, m.id, (d) => { live = d || {}; if (offL) setTimeout(paint, 0); }); }
       view = view || (ms.some((y) => y.stage === 'inter') ? 'inter' : x.classIds[0]);
       const lane = (p, r, side) => { const L = live[side] || {}, pct = r ? 100 : L.total ? Math.round((L.done / L.total) * 100) : 0;
-        return `<div class="race-lane big${m.done && m.winner === p.pn ? ' win' : ''}"><div class="rl-name">${esc(p.name)} <small>${esc(className(p.classId))}</small> ${L.on && !r ? '<span class="rl-on">🎙️</span>' : ''}</div><div class="rl-track"><i style="width:${pct}%"></i><span>${r?.pend ? '⏳' : r ? `${ar(r.s)}٪` : L.total ? `${ar(pct)}٪ · دقة ${ar(Math.round((L.ok / Math.max(1, L.done)) * 100))}٪` : 'ينتظر…'}</span></div></div>`; };
+        return `<div class="race-lane big${m.done && m.winner === p.pn ? ' win' : ''}"><div class="rl-name">${esc(p.name)} <small>${esc(className(p.classId))}</small> ${L.on && !r ? '<span class="rl-on">🎙️</span>' : ''}</div><div class="rl-track"><i style="width:${pct}%"></i><span>${r?.pend ? '⏳' : r ? `${ar(r.s)}٪${r.aiPend ? ' ⏳ تجويد' : r.pen ? ` (تجويد −${ar(r.pen)})` : m.live && r.ai === 0 ? ' ✓ تجويد' : ''}` : L.total ? `${ar(pct)}٪ · دقة ${ar(Math.round((L.ok / Math.max(1, L.done)) * 100))}٪` : 'ينتظر…'}</span></div></div>`; };
       const left = m?.startAt ? Math.max(0, Math.round((new Date(m.startAt).getTime() + LIVE_MIN * 60e3 - Date.now()) / 1000)) : 0;
       pb.innerHTML = `<button class="hp-x" type="button" aria-label="إغلاق">✕</button><h1>🏆 ${esc(x.name)}</h1><div class="hp-st">${esc(stageLabel(x, ms))}</div>
         ${x.champion ? `<div class="hero-champ big"><div class="hc-cup">🏆</div><div><span>بطل الأبطال</span><b>${esc(x.champion.name)}</b><span>${esc(className(x.champion.classId))}</span></div></div>` : ''}
