@@ -1465,6 +1465,18 @@ body > div.ie-ov, .ie-ov { position: fixed; inset: 0; z-index: 1000; background:
 .lk-g-halo { margin-top: 8px; }
 .lk-g-halo .lk-gx i { position: absolute; top: -9px; left: 50%; width: 46%; min-width: 26px; height: 7px; transform: translateX(-50%); border: 2px solid #ffd56a; border-radius: 50%; animation: gHalo 2.4s ease-in-out infinite; }
 @keyframes gHalo { 0%, 100% { box-shadow: 0 0 4px rgba(255, 213, 106, .5); opacity: .75; } 50% { box-shadow: 0 0 12px 2px rgba(255, 213, 106, .95), inset 0 0 6px rgba(255, 213, 106, .8); opacity: 1; } }
+/* ١٣ أنوار دوري الأبطال (حصرية للمراكز الثلاثة) */
+.lk-g-hcup, .lk-g-hsil, .lk-g-hbrz { margin-top: 14px; padding: 1px 8px; border-radius: 999px; }
+.lk-g-hcup { box-shadow: 0 0 0 1.5px #e0a91c, 0 0 10px rgba(255, 196, 61, .55); animation: gHcup 2.2s ease-in-out infinite; }
+.lk-g-hsil { box-shadow: 0 0 0 1.5px #b8c1cc, 0 0 8px rgba(203, 213, 225, .7); animation: gHsil 2.6s ease-in-out infinite; }
+.lk-g-hbrz { box-shadow: 0 0 0 1.5px #b8733a, 0 0 8px rgba(205, 127, 50, .5); animation: gHbrz 2.8s ease-in-out infinite; }
+.lk-g-hcup .lk-gx i, .lk-g-hsil .lk-gx i, .lk-g-hbrz .lk-gx i { position: absolute; top: -19px; left: 50%; transform: translateX(-50%); font-style: normal; font-size: 14px; animation: gHbob 2.4s ease-in-out infinite; }
+.lk-g-hcup .lk-gx i::before, .lk-g-hsil .lk-gx i::before, .lk-g-hbrz .lk-gx i::before { content: ""; position: absolute; inset: -8px; z-index: -1; border-radius: 50%; background: repeating-conic-gradient(var(--hr, rgba(255, 213, 106, .8)) 0 12deg, transparent 12deg 30deg); -webkit-mask: radial-gradient(circle, #000 30%, transparent 70%); mask: radial-gradient(circle, #000 30%, transparent 70%); animation: gSpin 6s linear infinite; }
+.lk-g-hsil .lk-gx i { --hr: rgba(226, 232, 240, .9); } .lk-g-hbrz .lk-gx i { --hr: rgba(222, 150, 90, .75); }
+@keyframes gHbob { 0%, 100% { transform: translate(-50%, 0); } 50% { transform: translate(-50%, -3px); } }
+@keyframes gHcup { 0%, 100% { box-shadow: 0 0 0 1.5px #e0a91c, 0 0 6px rgba(255, 196, 61, .4); } 50% { box-shadow: 0 0 0 1.5px #ffd56a, 0 0 16px rgba(255, 196, 61, .9); } }
+@keyframes gHsil { 0%, 100% { box-shadow: 0 0 0 1.5px #b8c1cc, 0 0 5px rgba(203, 213, 225, .5); } 50% { box-shadow: 0 0 0 1.5px #e2e8f0, 0 0 13px rgba(226, 232, 240, .95); } }
+@keyframes gHbrz { 0%, 100% { box-shadow: 0 0 0 1.5px #b8733a, 0 0 5px rgba(205, 127, 50, .35); } 50% { box-shadow: 0 0 0 1.5px #de965a, 0 0 12px rgba(222, 150, 90, .8); } }
 @media (prefers-reduced-motion: reduce) { .lk-g, .lk-g *, .lk-g::before, .lk-g::after { animation: none !important; } }
 .glow-mgr { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; }
 .glow-row { display: grid; grid-template-columns: 120px 1fr; gap: 10px; align-items: center; padding: 10px; border: 1px solid var(--line, #e5e1d6); border-radius: 14px; background: #fffdf8; }
@@ -2630,3 +2642,15 @@ html.car-on, html.car-on body { overflow: hidden; }
 .hc-warn, .hm-warn { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; border-radius: 12px; padding: 8px 12px; font-weight: 700; animation: hcPulse 1.2s ease-in-out infinite alternate; }
 @keyframes hcPulse { from { opacity: 1; } to { opacity: .7; } }
 #hmHere .here-row { margin-bottom: 8px; }
+
+/* 🔮 توقّعات الجمهور ومكافآت الأبطال */
+.hw-pick { margin-top: 12px; display: grid; gap: 8px; }
+.hw-pick .row .btn { flex: 1; }
+.hw-pick .btn.on { outline: 3px solid #f59e0b; background: #fff7e0; }
+.hw-pick-bar { height: 8px; border-radius: 99px; background: #dbeafe; overflow: hidden; } .hw-pick-bar i { display: block; height: 100%; background: #f59e0b; }
+.hrw-grid { display: grid; grid-template-columns: 1fr 110px; gap: 6px 10px; align-items: center; } .hrw-grid input { width: 100%; }
+.hero-prize { text-align: center; display: grid; gap: 10px; justify-items: center; }
+.hero-prize .hp-cup { font-size: 84px; animation: hpDrop 1s cubic-bezier(.2, 1.4, .5, 1) both; filter: drop-shadow(0 6px 14px rgba(224, 169, 28, .55)); }
+.hero-prize ul { text-align: start; margin: 0; padding-inline-start: 18px; }
+@keyframes hpDrop { from { transform: translateY(-120px) scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
+.shop-disc { background: #fff4d6; border: 1px solid #f5c451; border-radius: 12px; padding: 8px 12px; font-weight: 700; }

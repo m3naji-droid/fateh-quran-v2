@@ -511,6 +511,24 @@ export function fxKit(sc) {
     const base = geo.attributes.position.array.slice(); let t = 0;
     sc.anim.push((dt) => { t += dt; const a = geo.attributes.position.array; for (let i = 0; i < a.length; i += 3) { const x = base[i] + 2.5; a[i + 2] = Math.sin(x * 1.3 - t * 5) * 0.35 * (x / 5); } geo.attributes.position.needsUpdate = true; return G.parent === S; });
   }
+  /** 🏆 كأس دوري الأبطال في حديقة القصر: ذهبي للبطل، فضي للوصيف، برونزي للثالث (يدور ويلمع) */
+  function cup(p, tier = 'g') {
+    const C = { g: [0xffc83d, 0xb7791f], s: [0xe2e8f0, 0x94a3b8], b: [0xd08a4a, 0x8a4b1c] }[tier] || [0xffc83d, 0xb7791f];
+    const G = own(new T.Group()); G.position.set(p[0] + 11, 0, p[1] + 9);
+    const stone = std({ color: 0xf1ece0, roughness: 0.8 }), metal = std({ color: C[0], metalness: 0.85, roughness: 0.25, emissive: C[0], emissiveIntensity: sc.night ? 0.45 : 0.12 });
+    const ped = new T.Mesh(new T.CylinderGeometry(2.4, 2.8, 2.2, 16), stone); ped.position.y = 1.1; G.add(ped);
+    const ped2 = new T.Mesh(new T.BoxGeometry(2.6, 1.2, 2.6), std({ color: C[1], metalness: 0.5 })); ped2.position.y = 2.8; G.add(ped2);
+    const T2 = new T.Group(); T2.position.y = 3.4; G.add(T2);
+    const prof = [[0, 0], [1.3, 0], [1.3, 0.35], [0.45, 0.6], [0.35, 1.6], [0.6, 2.1], [1.7, 2.6], [2.2, 3.6], [2.3, 4.8], [2.05, 4.9], [1.9, 3.8], [0.2, 2.8]].map(([x, y]) => new T.Vector2(x, y));
+    const body = new T.Mesh(new T.LatheGeometry(prof, 28), metal); T2.add(body);
+    [-1, 1].forEach((k) => { const h = new T.Mesh(new T.TorusGeometry(0.85, 0.2, 8, 20, Math.PI * 1.2), metal); h.position.set(k * 2.35, 3.8, 0); h.rotation.z = k > 0 ? -Math.PI * 0.6 : Math.PI * 1.6; T2.add(h); });
+    const star = new T.Mesh(new T.OctahedronGeometry(0.55), metal); star.position.y = 5.7; T2.add(star);
+    const n = 40, pos = []; for (let i = 0; i < n; i++) { const an = Math.random() * 6.283, r = 2 + Math.random() * 3; pos.push(Math.cos(an) * r, 3 + Math.random() * 6, Math.sin(an) * r); }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    const pm = new T.PointsMaterial({ color: C[0], size: 0.9, map: dotTex(), transparent: true, depthWrite: false, blending: T.AdditiveBlending }); G.add(new T.Points(g, pm));
+    G.scale.setScalar(tier === 'g' ? 1.9 : 1.55);
+    let t = 0; sc.anim.push((dt) => { t += dt; T2.rotation.y += dt * 0.8; star.rotation.y -= dt * 2; pm.opacity = 0.5 + Math.sin(t * 3) * 0.4; return G.parent === S; });
+  }
   /** نجوم متلألئة حول القصر (الختمة) */
   function sparkle(p) {
     const n = 120, pos = []; for (let i = 0; i < n; i++) { const an = Math.random() * 6.283, r = 4 + Math.random() * 12; pos.push(p[0] + Math.cos(an) * r, 3 + Math.random() * 24, p[1] + Math.sin(an) * r); }
@@ -531,7 +549,7 @@ export function fxKit(sc) {
     let t = 0; sc.anim.push((dt) => { t += dt; G.children.forEach((L, i) => { if (L.children.length === 3) L.rotation.z = Math.sin(t * 1.2 + i) * 0.08; }); return G.parent === S; });
   }
   function clear() { live.splice(0).forEach(kill); sc.labels.filter((l) => l.cls === 'fx').forEach((l) => sc.dropLabel(l)); }
-  return { burst, rocket, candies, balloon, pigeon, roses, water, umbrella, fireworks, spotlight, rainbow, flag, sparkle, footprints, ramadan, clear };
+  return { burst, rocket, candies, balloon, pigeon, roses, water, umbrella, fireworks, spotlight, rainbow, flag, cup, sparkle, footprints, ramadan, clear };
 }
 
 /** يطفئ نوافذ القصر (ليلاً لمن لم يتدرّب اليوم) */

@@ -500,6 +500,8 @@ export function mountQasrStudent(host, ctx) {
     PLOTS.filter((p) => !p.main && (p.sk?.n || 0) >= 7 && (p.sk?.d || '') >= y && ok(p.pn)).forEach((p) => { const q = at(p.pn); if (q) K.rainbow(q, p.sk.n); });
     if (CEL?.flag) PLOTS.filter((p) => !p.main && p.classId === CEL.flag && ok(p.pn)).forEach((p) => { const q = at(p.pn); if (q) K.flag(q, 0xffc23d); });
     if (fresh) (CEL?.glow || []).filter(ok).forEach((pn) => { const q = at(pn); if (q) K.sparkle(q); });
+    // 🏆 كؤوس دوري الأبطال وراية بطل الصف (دائمة)
+    Object.entries(CEL?.cups || {}).filter(([pn]) => ok(pn)).forEach(([pn, t]) => { const q = at(pn); if (!q) return; if (t === 'f') K.flag(q, 0x0f8a5f); else K.cup(q, t); });
   }
   /** القصر من الخارج: ما وصل صاحبه اليوم، واحتفالاته، وآثار زواره */
   function decoratePalace(p) {

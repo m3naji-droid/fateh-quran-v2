@@ -27,7 +27,10 @@ export const CATALOG = [
   { id: 't-back', kind: 'title', name: 'العائد بقوة', v: 'العائد بقوة', earn: 'back:7' },
   { id: 't-amma', kind: 'title', name: 'حافظ جزء عمّ', v: 'حافظ جزء عمّ', earn: 'amma:1' },
   { id: 't-brave', kind: 'title', name: 'المقدام', v: 'المقدام', earn: 'brave:20' },
-  { id: 't-champ', kind: 'title', name: 'بطل الدوري', v: 'بطل الدوري', earn: 'champ:1' },
+  { id: 't-champ', kind: 'title', name: 'بطل الأبطال', v: 'بطل الأبطال', earn: 'champ:1' },
+  { id: 't-hero2', kind: 'title', name: 'وصيف الأبطال', v: 'وصيف الأبطال', earn: 'hero2:1' },
+  { id: 't-hero3', kind: 'title', name: 'ثالث الأبطال', v: 'ثالث الأبطال', earn: 'hero3:1' },
+  { id: 't-heroc', kind: 'title', name: 'بطل صفه في الأبطال', v: 'بطل صفه في الأبطال', earn: 'heroc:1' },
   { id: 't-athar', kind: 'title', name: 'صاحب الأثر', v: 'صاحب الأثر', earn: 'top:1' },
   { id: 't-iqra', kind: 'title', name: 'صاعد اقرأ وارتقِ', v: 'صاعد اقرأ وارتقِ', earn: 'iqra:10' },
   { id: 't-fix', kind: 'title', name: 'مُصحِّح أخطائه', v: 'مُصحِّح أخطائه', earn: 'fixed:20' },
@@ -55,6 +58,9 @@ export const CATALOG = [
   { id: 'g-flow', kind: 'glow', name: 'إطار متدفّق', v: 'flow', price: 80, hidden: true },
   { id: 'g-crown', kind: 'glow', name: 'تاج النور', v: 'crown', price: 0, earn: 'top:1', hidden: true, rare: true },
   { id: 'g-halo', kind: 'glow', name: 'هالة البطل', v: 'halo', price: 0, earn: 'goldt:1', hidden: true, rare: true },
+  { id: 'g-hcup', kind: 'glow', name: 'تاج بطل الأبطال', v: 'hcup', price: 0, earn: 'champ:1', rare: true },
+  { id: 'g-hsil', kind: 'glow', name: 'بريق الوصيف الفضي', v: 'hsil', price: 0, earn: 'hero2:1', rare: true },
+  { id: 'g-hbrz', kind: 'glow', name: 'وهج الثالث البرونزي', v: 'hbrz', price: 0, earn: 'hero3:1', rare: true },
   { id: 'x-fire', kind: 'fx', name: 'ألعاب نارية', v: 'fire', price: 40 },
   { id: 'x-stars', kind: 'fx', name: 'مطر النجوم', v: 'stars', price: 40 },
   { id: 'x-moon', kind: 'fx', name: 'أهلّة ذهبية', v: 'moon', price: 50 },
@@ -88,6 +94,9 @@ export const EARN = {
     val: (ctx) => (ctx.amma?.length ? Math.min(...ctx.amma) : 0), prog: (ctx, k) => ({ have: (ctx.amma || []).filter((c) => c >= k).length, need: AMMA, unit: 'سورة' }) },
   brave: { txt: (n) => `يقبل ${cnt(n, 'تحدياً', 'تحديين', 'تحديات', 'تحدياً')} ويشارك فيها، فاز أو خسر` },
   champ: { txt: (n) => `يفوز بنهائي مسابقة الأبطال ${times(n)}` },
+  hero2: { txt: (n) => `يكون وصيف بطولة الأبطال ${times(n)}` },
+  hero3: { txt: (n) => `يحرز المركز الثالث في بطولة الأبطال ${times(n)}` },
+  heroc: { txt: (n) => `يكون بطل صفه في بطولة الأبطال ${times(n)}` },
   top: { txt: (n) => `يكون الأول في لوحة الشرف (في صفه أو على المرحلة) ${n === 1 ? 'شهراً' : n === 2 ? 'شهرين' : ar(n) + ' أشهر'}` },
   iqra: { txt: (n) => `يُتقن ${cnt(n, 'درساً', 'درسين', 'دروس', 'درساً')} في «اقرأ وارتقِ»` },
   goldt: { need: (n, k) => n * k, txt: (n) => `ينال ${n === 1 ? 'لقباً ذهبياً 🥇' : cnt(n, 'لقباً ذهبياً', 'لقبين ذهبيين', 'ألقاب ذهبية', 'لقباً ذهبياً') + ' 🥇'}` },
@@ -97,7 +106,7 @@ export const EARN = {
 export const EARN_KEYS = [
   ['days', 'أيام مراجعة (متفرقة)'], ['streak', 'أيام مراجعة متتالية'], ['perfect', 'تسميعات بدقة ١٠٠٪'], ['fajr', 'أيام تسميع وقت الفجر'],
   ['night', 'ليالٍ بعد العشاء'], ['back', 'أيام مواظبة بعد انقطاع'], ['amma', 'ختم جزء عمّ (مرات)'], ['wins', 'فوز في التحديات (أكثر من)'],
-  ['brave', 'تحديات شارك فيها'], ['champ', 'بطولة الأبطال (مرات)'], ['top', 'الأول في لوحة الشرف (أشهر)'], ['voices', 'صوت الأسبوع (مرات)'],
+  ['brave', 'تحديات شارك فيها'], ['champ', 'بطولة الأبطال (مرات)'], ['hero2', 'وصيف الأبطال (مرات)'], ['hero3', 'ثالث الأبطال (مرات)'], ['heroc', 'بطل صفه في الأبطال (مرات)'], ['top', 'الأول في لوحة الشرف (أشهر)'], ['voices', 'صوت الأسبوع (مرات)'],
   ['iqra', 'دروس «اقرأ وارتقِ»'], ['fixed', 'أخطاء أصلحها'], ['goldt', 'ألقاب ذهبية 🥇'],
 ];
 const parseEarn = (e) => { const [k, n] = String(e || '').split(':'); return EARN[k] ? { k, n: +n || 1, E: EARN[k] } : null; };
@@ -228,6 +237,9 @@ const GLOW = {
   flow: '<i></i>',
   crown: '<i>👑</i>',
   halo: '<i></i>',
+  hcup: '<i>🏆</i>',
+  hsil: '<i>🥈</i>',
+  hbrz: '<i>🥉</i>',
 };
 export const GLOWS = Object.keys(GLOW);
 // تتحرك الأنوار في الأسماء الظاهرة على الشاشة فقط، حفاظاً على الجوالات الضعيفة

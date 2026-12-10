@@ -116,6 +116,7 @@ import { downloadCertificatePNG, downloadCertificatesPDF, renderCertificate, set
 import { CATS, defaultCatalog, mergeCatalog, findErr, makeMark, deduction, gradeFrom } from './errors.js';
 import { G, autoGrade, coverage, readEnd, gradeV2, capped, aiErrors } from './grading.js';
 import { train, predict, studentRates, riskyWords, weakRules, segmentRules, pack, ruleName, EXTRA, aiReliability } from './learn.js';
+import { HRW_DEF, HRW_LABELS, heroGrants, heroCups } from './herorewards.js';
 import { aiEnabled, analyze as aiAnalyze, describe as aiDescribe, AI_NOTICE, health as aiHealth, setTokenProvider } from './tajweed-ai.js';
 /** 🎙️ تسجيل متنافس في مباراة الأبطال: المحفوظ كاملاً، وإلا يُجمع من مقاطع البث المباشر احتياطاً */
 async function heroAudio(tid, key, onProgress) {
@@ -1424,6 +1425,7 @@ function viewStudent(app) {
       perfect: data.subs.filter((x) => (x.percent ?? 0) >= 100).length, fajr: fajr.size, night: night.size, back, amma,
       brave: myCh.filter((c) => chView(c, me.id).mine).length,
       champ: badges.filter((b) => String(b.id || '').startsWith('hero-')).length,
+      hero2: badges.filter((b) => String(b.id || '').startsWith('hero2-')).length, hero3: badges.filter((b) => String(b.id || '').startsWith('hero3-')).length, heroc: badges.filter((b) => String(b.id || '').startsWith('heroc-')).length,
       top: new Set(notifs.filter((n) => n.type === 'month' && ['stage1', 'cls1'].includes(n.win?.key)).map((n) => n.ym)).size,
       iqra: iqraN, fixed,
     };
@@ -1598,7 +1600,9 @@ function viewStudent(app) {
   let rwKind = 'frame', rwConfirm = '';
   function drawRewards(body) {
     if (!RW) { body.innerHTML = '<div class="loading">جارٍ التحميل…</div>'; return; }
-    const coins = myCoins(), items = shopItems(SHOP).filter((x) => !x.hidden && !(String(x.earn || '').startsWith('iqra') && !iqraOn && !(RW.owned || []).includes(x.id)));
+    // 🛍️ خصم المشاركين في دوري الأبطال
+    const DSC = RW.wallet?.disc && Date.parse(RW.wallet.disc.until) > Date.now() ? RW.wallet.disc : null;
+    const coins = myCoins(), items = shopItems(SHOP).filter((x) => !x.hidden && !(String(x.earn || '').startsWith('iqra') && !iqraOn && !(RW.owned || []).includes(x.id))).map((x) => (DSC && x.price > 0 ? { ...x, was: x.price, price: Math.ceil((x.price * (100 - DSC.pct)) / 100) } : x));
     const owned = new Set(RW.owned || []), look = RW.look || {}, ectx = earnCtx();
     const days = activeDays(), cur = { streak: Math.max(streakOf(days).days, bestStreak(days)), count: data.subs.length };
     const achCard = (a) => {
@@ -1620,13 +1624,13 @@ function viewStudent(app) {
         : it.grantOnly ? '<span class="small muted">🎖️ يمنحه المعلم</span>'
         : !can ? `<span class="small muted">🔒 ${esc(it.needTxt || 'يُفتح بوسام المداوم الذهبي')}</span>`
         : rwConfirm === it.id ? `<button class="btn sm primary" type="button" data-buy="${esc(it.id)}">تأكيد الشراء بـ ${ar(it.price)} 🪙</button>`
-        : `<button class="btn sm" type="button" data-pre="${esc(it.id)}" ${coins < it.price ? 'disabled' : ''}>${it.price ? `اشترِ · ${ar(it.price)} 🪙` : 'احصل عليه'}</button>${coins < it.price ? `<small class="muted">ينقصك ${ar(it.price - coins)}</small>` : ''}`;
+        : `<button class="btn sm" type="button" data-pre="${esc(it.id)}" ${coins < it.price ? 'disabled' : ''}>${it.price ? `اشترِ · ${ar(it.price)} 🪙${it.was ? ` <s class="muted">${ar(it.was)}</s>` : ''}` : 'احصل عليه'}</button>${coins < it.price ? `<small class="muted">ينقصك ${ar(it.price - coins)}</small>` : ''}`;
       return `<div class="shop-it${has ? ' own' : ''}${it.rare ? ' rare' : ''}"><div class="shop-pv">${preview(it)}</div><b>${esc(it.name)}</b>${btn}</div>`;
     };
     const kinds = Object.keys(KINDS).filter((k) => items.some((x) => x.kind === k));
     if (!kinds.includes(rwKind)) rwKind = kinds[0] || 'frame';
     const hasLook = Object.keys(look).some((k) => look[k] && k !== 'pn');
-    body.innerHTML = `<div class="stack" style="gap:16px">
+    body.innerHTML = `<div class="stack" style="gap:16px">${DSC ? `<div class="shop-disc">🛍️ خصم ${ar(DSC.pct)}٪ على كل مشترياتك لمشاركتك في ${esc(DSC.t || 'الأبطال')}، حتى ${esc(ar(new Date(DSC.until).toLocaleDateString('ar', { weekday: 'long', day: 'numeric', month: 'long' })))}</div>` : ''}
       <div class="card rw-head"><div><span class="small muted">رصيدك</span><div class="rw-coins">🪙 ${ar(coins)}</div><small class="muted">تكسب مكافأة مع كل نقطة في لوحة الشرف، وأكثر مع الأوسمة. الشراء لا ينقص نقاطك ولا ترتيبك.</small></div>
         <div class="rw-me"><span class="small muted">اسمك كما يراه الجميع</span><div class="rw-name"><span data-lk="${esc(me.id)}">${esc(me.name)}</span></div>${hasLook ? '<button class="btn sm ghost" type="button" id="rwPlain">بلا زينة</button>' : ''}</div></div>
       <div class="card stack"><h3>🏅 أوسمتي</h3><div class="ach-grid">${ACH.map(achCard).join('')}</div>
@@ -1675,6 +1679,17 @@ function viewStudent(app) {
   }
   const owner = { id: me.id, info: { role: 'student', studentId: me.id, classId: me.classId } };
   let notifs = [], offNotifs = null, knownTasks = new Set(), loadedAt = '';
+  function openHeroPrize(L) {
+    const ids = L.map((n) => n.id), coins = L.reduce((k, n) => k + (n.coins || 0), 0);
+    const b = (me.rankInfo?._badges || []).map((x) => String(x.id || ''));
+    const tier = L.some((n) => /بطل الأبطال/.test(n.body || '')) || b.some((i) => i.startsWith('hero-')) ? ['🏆', 'بطل الأبطال!'] : L.some((n) => /الوصيف/.test(n.body || '')) ? ['🥈', 'وصيف الأبطال!'] : L.some((n) => /المركز الثالث/.test(n.body || '')) ? ['🥉', 'المركز الثالث!'] : L.some((n) => /بطل الصف/.test(n.body || '')) ? ['🏅', 'بطل صفك!'] : ['🪙', 'مكافآت دوري الأبطال'];
+    openModal(`<div class="hero-prize"><div class="hp-cup">${tier[0]}</div><h2 style="margin:0">${esc(tier[1])}</h2>${coins ? `<div class="hero-count">+${ar(coins)} 🪙</div>` : ''}
+      <ul class="small">${L.map((n) => `<li>${esc(n.body || n.title || '')}</li>`).join('')}</ul>
+      ${tier[0] !== '🪙' ? '<p class="small muted" style="margin:0">زُيِّن قصرك على أرض المقرأة بهديتك، وتجد لقبك ونورك الحصري في المتجر ← الألقاب والأنوار.</p>' : ''}
+      <button class="btn primary" type="button" data-close>الحمد لله 🤲</button></div>`, () => {});
+    confetti();
+    pref.set('hprSeen_' + me.id, [...new Set([...pref.get('hprSeen_' + me.id, []), ...ids])].slice(-200));
+  }
   const deep = location.hash.match(/^#\/student\/(task|grade|retake|ann|month|fb|challenge|khatma|hero)\/([\w-]+)/);
   let openKhId = deep && deep[1] === 'khatma' ? deep[2] : null;
   let myKh = [];
@@ -2114,6 +2129,19 @@ function viewStudent(app) {
     const cheerOn = () => { const x = hM.find((y) => y.id === mid); if (!x?.live || x.done || !x.b) return false; return !sideOf(x, me.id) || !x.startAt || Date.now() < new Date(x.startAt).getTime(); };
     const syncCheer = () => { const host = $('#hwCheer', app); if (!host) return; const on = cheerOn(); if (on && !offCheer) { host.hidden = false; const x = hM.find((y) => y.id === mid); offCheer = mountCheer(host, { tid: heroT.id, m: x, me, canSend: !sideOf(x, me.id) }); } else if (!on && offCheer) { stopCheer(); host.hidden = true; } };
     let live = {};
+    // 🔮 توقّعات الجمهور: يختار المشاهد الفائز قبل بدء المباراة، ومن أصاب يربح عملات
+    let myPick = null, picks = [];
+    const loadPicks = () => Promise.all([store.getPick(heroT.id, mid, me.id), store.listPicks(heroT.id, mid)]).then(([p, L]) => { myPick = p; picks = L || []; paint(); }).catch(() => {});
+    const pickHtml = (m) => {
+      if (!m.live || !m.b || sideOf(m, me.id) || isGuest?.()) return '';
+      const open = !m.done && (!m.startAt || Date.now() < new Date(m.startAt).getTime()), na = picks.filter((p) => p.side === 'a').length, nb = picks.filter((p) => p.side === 'b').length, tot = na + nb;
+      const prize = heroT.rw && heroT.rw.on !== false ? ar({ ...HRW_DEF, ...heroT.rw }.pick) : '';
+      if (!open && !myPick) return '';
+      const nm = (k) => esc(k === 'a' ? m.a.name : m.b.name), w = m.done ? (m.winner === m.a.pn ? 'a' : 'b') : null;
+      return `<div class="card hw-pick"><b>🔮 من سيفوز؟</b>${open ? `<span class="small muted">اختر قبل بدء المباراة${prize ? `، ومن أصاب يربح ${prize} عملة` : ''}.</span>
+        <div class="row" style="gap:8px"><button class="btn${myPick === 'a' ? ' on' : ''}" type="button" data-pk="a">${nm('a')}</button><button class="btn${myPick === 'b' ? ' on' : ''}" type="button" data-pk="b">${nm('b')}</button></div>` : `<span>توقّعت فوز <b>${nm(myPick)}</b>${w ? (w === myPick ? ' ✅ أصبت!' : ' ❌ لم يُصب توقّعك هذه المرة') : ''}</span>`}
+        ${tot ? `<div class="hw-pick-bar"><i style="width:${Math.round((na / tot) * 100)}%"></i></div><span class="small muted">${nm('a')} ${ar(Math.round((na / tot) * 100))}٪ · ${nm('b')} ${ar(100 - Math.round((na / tot) * 100))}٪ (${ar(tot)} ${tot <= 10 ? 'توقعات' : 'توقعاً'})</span>` : ''}</div>`;
+    };
     const paint = () => {
       const m = hM.find((x) => x.id === mid); if (!m) return;
       $('#hwT', app).textContent = `${m.a.name} ⚔️ ${m.b?.name || ''}`;
@@ -2129,6 +2157,12 @@ function viewStudent(app) {
         ${!m.done && sideOf(m, me.id) && !(sideOf(m, me.id) === 'a' ? m.ra : m.rb) ? `<button class="btn primary" type="button" id="hwGo" style="margin-top:12px">⚔️ ادخل المباراة${m.tb ? ' (جولة فاصلة)' : ''}</button>` : ''}
         ${fresh ? `<div class="card" style="margin-top:12px">نتيجتك: <b>${ar(fresh.s)}٪</b>${fresh.aiPend ? ' (مبدئية — ⏳ يُكمَل تحليل تجويدك ثم تُعتمد)' : fresh.pen ? ` (دقة ${ar(fresh.p)}٪، خصم تجويد ${ar(fresh.pen)})` : fresh.ai === 0 ? ' (تجويد بلا ملاحظات ✓)' : ''}</div>` : ''}`;
       $('#hwGo', app) && ($('#hwGo', app).onclick = () => openMatch(mid));
+      $('#hwBody', app).insertAdjacentHTML('beforeend', pickHtml(m));
+      $$('[data-pk]', app).forEach((b) => (b.onclick = async () => {
+        const x = hM.find((y) => y.id === mid); if (!x || x.done || (x.startAt && Date.now() >= new Date(x.startAt).getTime())) return toast('أُغلق باب التوقّع.');
+        myPick = b.dataset.pk; paint();
+        try { await store.setPick(heroT.id, mid, me.id, myPick); toast('🔮 سُجّل توقّعك.'); loadPicks(); } catch (e) { toast('تعذر الحفظ: ' + (e.code || e.message)); }
+      }));
       $$('[data-aud]', app).forEach((b) => (b.onclick = () => playHeroAudio(b, heroT.id, b.dataset.aud, '🔊 استمع لتلاوته')));
       if (w && !paint.party && (w === me.id)) { paint.party = true; confetti(); }
     };
@@ -2137,6 +2171,7 @@ function viewStudent(app) {
     if (m?.live) offLive = store.watchLive(heroT.id, mid, (d) => { live = d || {}; paint(); paintLive(); });
     const lvT = setInterval(() => { if (!$('#hwLive', app)) { clearInterval(lvT); stopLP(); return; } paintLive(); }, 5000);
     paint(); syncCheer(); paintLive();
+    if (m?.live && m.b && !sideOf(m, me.id)) loadPicks();
     if (m?.live && !m.done) watchCount(mid, $('#hwV', app), { ping: !sideOf(m, me.id) });
   }
 
@@ -2639,6 +2674,9 @@ function viewStudent(app) {
       paintBell(); paintBell.done = true; paintAnnBar();
       if (openAnnId && anns().some((n) => n.annId === openAnnId)) { const id = openAnnId; openAnnId = null; openAnn(id); }
       else checkPopAnn();
+      // 🏆 شاشة احتفال بمكافآت دوري الأبطال (مرة لكل إشعار)
+      { const seenP = new Set(pref.get('hprSeen_' + me.id, [])), freshP = L.filter((n) => n.type === 'heroPrize' && !seenP.has(n.id));
+        if (freshP.length && $('#stBody', app) && !openHeroPrize.pending) { openHeroPrize.pending = true; whenModalFree(() => { openHeroPrize.pending = false; if ($('#stBody', app)) openHeroPrize(freshP); }); } }
       const months = L.filter((n) => n.type === 'month');
       const mDeep = openMonthYm && months.find((n) => n.ym === openMonthYm);
       if (mDeep) { openMonthYm = null; openMonth(mDeep); }
@@ -6010,7 +6048,7 @@ function viewTeacher(app) {
       const hm = (D.himma || []).filter((h) => h.d === day && h.hp > 0).sort((a, b) => b.hp - a.hp)[0];
       const c0 = board.month?.classes?.[0], glow = new Set();
       (D.khatmas || []).filter((k) => k.completedAt && Date.now() - Date.parse(k.completedAt) < 864e5).forEach((k) => contributors(k).forEach((c) => c.pn && glow.add(c.pn)));
-      board.fx = { d: day, top: M.find(([, r]) => r.stage === 1)?.[0] || null, cls: M.filter(([, r]) => r.cls === 1).map(([pn]) => pn), spot: hm?.pn || null, flag: c0 && c0.score > 0 ? c0.id : null, glow: [...glow].slice(0, 80) };
+      board.fx = { cups: heroCups(D.tourneys || []), d: day, top: M.find(([, r]) => r.stage === 1)?.[0] || null, cls: M.filter(([, r]) => r.cls === 1).map(([pn]) => pn), spot: hm?.pn || null, flag: c0 && c0.score > 0 ? c0.id : null, glow: [...glow].slice(0, 80) };
     } catch (e) { console.warn('mapfx', e); }
     lastBoard = board;
     const json = JSON.stringify(board);
@@ -6615,8 +6653,9 @@ function viewTeacher(app) {
         if (x.status === 'running') heroOffs.push(store.watchMatches(x.id, (ms) => { D.hMatches[x.id] = ms; schedulePublish(); heroTick(x); heroRedraw(); }));
         else D.hMatches[x.id] = await store.listMatches(x.id).catch(() => []);
       }
-      clearInterval(heroIv); heroIv = setInterval(() => (D.tourneys || []).filter((x) => x.status === 'running').forEach(heroTick), 60e3);
+      clearInterval(heroIv); heroIv = setInterval(() => { (D.tourneys || []).filter((x) => x.status === 'running').forEach(heroTick); heroRewardsAll(); }, 60e3);
       schedulePublish(); heroRedraw();
+      heroRwInit().then(heroRewardsAll);
     } catch (e) { console.warn('tourneys', e); }
     regTickT();
   }
@@ -6672,6 +6711,7 @@ function viewTeacher(app) {
   }
   /** يُنشئ البطولة والدور الأول ويرسل لكل طالب خصمه */
   async function startTourney(x, studs, { quiet = false } = {}) {
+    if (!x.rw) x.rw = { ...HRW_DEF }; // 🪙 مكافآت الأبطال مفعّلة افتراضياً
     x.id = await store.saveTourney(x);
     const ms = firstRound(x, studs, new Date());
     await store.saveMatches(x.id, ms);
@@ -6803,6 +6843,43 @@ function viewTeacher(app) {
     }
     return true;
   }
+  /** 🪙 تفعيل المكافآت بأثر رجعي لأحدث بطولة (مرة واحدة) */
+  async function heroRwInit() {
+    if (pref.get('hrwInit', 0) || (D.tourneys || []).some((x) => x.rw)) { pref.set('hrwInit', 1); return; }
+    const DP = heroDups(), x = (D.tourneys || []).filter((t) => !DP[t.id]?.dup && t.status !== 'open').sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))[0];
+    if (x) { x.rw = { ...HRW_DEF }; await store.saveTourney({ id: x.id, rw: x.rw }).catch(() => {}); }
+    pref.set('hrwInit', 1);
+  }
+  let hrwBusy = false;
+  async function heroRewardsAll() { if (hrwBusy) return; hrwBusy = true; try { for (const x of (D.tourneys || []).filter((t) => t.rw?.on !== false && t.rw)) await heroRewards(x); } finally { hrwBusy = false; } }
+  /** يمنح ما استحق من مكافآت البطولة ولم يُمنح بعد، ويُبلغ كل طالب بإشعار واحد */
+  async function heroRewards(x) {
+    if (!x.rw || x.rw.on === false || heroDups()[x.id]?.dup) return;
+    const ms = D.hMatches?.[x.id]; if (!ms?.length) return;
+    const picks = {};
+    for (const m of ms.filter((y) => y.live && y.done && y.b)) picks[m.id] = await store.listPicks(x.id, m.id).catch(() => []);
+    const paid = { ...(x.paid || {}) }, due = heroGrants(x, ms, picks).filter((g) => !paid[g.k]);
+    if (!due.length) return;
+    const by = {};
+    for (const g of due) {
+      paid[g.k] = g.disc ? 1 : g.n; // يُسجَّل قبل المنح فلا يتكرر أبداً
+      (by[g.pn] = by[g.pn] || []).push(g);
+    }
+    x.paid = paid;
+    try { await store.saveTourney({ id: x.id, paid }); } catch (e) { console.warn('hrw paid', e); return; }
+    const items = [];
+    for (const [pn, L] of Object.entries(by)) {
+      const n = L.reduce((k, g) => k + (g.n || 0), 0), dc = L.find((g) => g.disc);
+      try {
+        if (n) await store.grantCoins(pn, n);
+        if (dc) await store.setDisc(pn, dc.disc);
+        const why = L.filter((g) => g.n).map((g) => `${g.why} +${ar(g.n)}`).join('، ');
+        items.push({ notif: await store.addStudentNotif(pn, { type: 'heroPrize', tid: x.id, title: n ? `🪙 +${ar(n)} عملة من ${x.name || 'الأبطال'}` : `🛍️ خصم ${ar(dc.disc.pct)}٪ في المتجر`, body: [why, dc ? `🛍️ وخصم ${ar(dc.disc.pct)}٪ في المتجر لمدة ${ar(x.rw.discDays || 7)} أيام لأنك شاركت` : ''].filter(Boolean).join('. '), link: './#/student', tag: 'hrw-' + x.id + '-' + pn, coins: n }), student: pn });
+      } catch (e) { console.warn('hrw grant', pn, e); }
+    }
+    await sendPushBatch(items).catch(() => {});
+    schedulePublish();
+  }
   async function heroTick(x) {
     if (heroBusy || x.status !== 'running' || !D.hMatches?.[x.id]) return;
     if ((D.tourneys || []).some((t) => t.reg && t.reg === x.reg && t.id !== x.id && t.status === 'running' && !D.hMatches?.[t.id])) return; // ننتظر تحميل البطولات المكررة
@@ -6834,6 +6911,7 @@ function viewTeacher(app) {
       if (r.tour) { Object.assign(x, r.tour); await store.saveTourney({ id: x.id, ...r.tour }); }
       await heroNotify(x, r);
     } catch (e) { console.warn('hero tick', e); }
+    setTimeout(heroRewardsAll, 3000);
     heroBusy = false;
   }
   async function heroNotify(x, r) {
@@ -6997,13 +7075,26 @@ function viewTeacher(app) {
             ${r && !r.pend ? `<span class="row" style="gap:4px"><button class="btn sm ghost" type="button" data-tjp="${esc(key)}">🔊 استمع</button><button class="btn sm ${r.aiPend || r.ai == null ? 'primary' : 'ghost'}" type="button" data-tja="${esc(y.id)}|${k}">🎵 ${r.ai == null ? 'حلّل' : 'أعد التحليل'}</button>${r.aiPend ? `<button class="btn sm ghost" type="button" data-tjs="${esc(y.id)}|${k}">اعتمد بلا تجويد</button>` : ''}</span>` : ''}</div>`; }).join('')}
           <div class="row" style="gap:6px;flex-wrap:wrap">${y.ra && y.rb && !y.ra.pend && !y.rb.pend ? `<button class="btn sm ghost" type="button" data-cmp="${esc(y.id)}">⚖️ قارن بالدقة للطرفين</button>` : ''}<button class="btn sm ghost danger" type="button" data-rem="${esc(y.id)}">🔁 أعد المباراة</button></div></div>`).join('')}</div>` : '';
       const ctlMs = need.filter((y) => y.startAt && y.b && new Date(y.startAt).getTime() - Date.now() < 30 * 60e3);
-      $('#hmgBody', m).innerHTML = ctlMs.map((y) => `<div class="card stack" style="gap:6px"><b>🎛️ ${esc(y.a.name)} ⚔️ ${esc(y.b.name)}</b><div data-ctl="${esc(y.id)}"></div></div>`).join('') + tjHtml + `<p class="small muted" style="margin:0">${esc(stageLabel(x, ms))}${x.champion ? ` · 🏆 ${esc(x.champion.name)}` : ''}</p>${roundEndTxt(x, ms) ? `<p class="hr-end" style="margin:0">${esc(roundEndTxt(x, ms))}</p>` : ''}
+      const R = { ...HRW_DEF, ...(x.rw || {}) }, paidN = Object.values(x.paid || {}).reduce((k, v) => k + (v > 1 ? v : 0), 0);
+      const rwHtml = `<details class="card stack" style="gap:8px"><summary><b>🪙 مكافآت البطولة</b> <small class="muted">${x.rw && R.on !== false ? `مفعّلة · مُنح حتى الآن ${ar(paidN)} عملة` : 'غير مفعّلة'}</small></summary>
+        <label class="row" style="gap:6px"><input type="checkbox" id="hrwOn" ${x.rw && R.on !== false ? 'checked' : ''}> تُمنح العملات تلقائياً (وبأثر رجعي لما مضى من البطولة)</label>
+        <div class="hrw-grid">${HRW_LABELS.map(([k, l]) => `<span class="small">${esc(l)}</span><input type="number" min="0" max="20000" step="5" data-hrw="${k}" value="${R[k]}">`).join('')}
+          <span class="small">🛍️ خصم المتجر للمشاركين (٪)</span><input type="number" min="0" max="90" data-hrw="disc" value="${R.disc}"><span class="small">مدة الخصم بعد نهاية البطولة (أيام)</span><input type="number" min="1" max="60" data-hrw="discDays" value="${R.discDays}"></div>
+        <p class="small muted" style="margin:0">ومع المراكز هدايا حصرية: كأس ذهبي أو فضي أو برونزي في حديقة القصر على أرض المقرأة، وراية لبطل الصف، وأنوار ولقب تحت الاسم. كل مكافأة تُمنح مرة واحدة فقط.</p>
+        <button class="btn sm primary" type="button" id="hrwSave">احفظ المكافآت وامنح المستحق الآن</button></details>`;
+      $('#hmgBody', m).innerHTML = ctlMs.map((y) => `<div class="card stack" style="gap:6px"><b>🎛️ ${esc(y.a.name)} ⚔️ ${esc(y.b.name)}</b><div data-ctl="${esc(y.id)}"></div></div>`).join('') + tjHtml + rwHtml + `<p class="small muted" style="margin:0">${esc(stageLabel(x, ms))}${x.champion ? ` · 🏆 ${esc(x.champion.name)}` : ''}</p>${roundEndTxt(x, ms) ? `<p class="hr-end" style="margin:0">${esc(roundEndTxt(x, ms))}</p>` : ''}
         ${need.length ? `<div class="card stack" style="gap:8px"><b>📺 المباريات المباشرة</b>${need.map((y) => `<div class="row" style="justify-content:space-between;gap:6px"><span>${esc(y.a.name)} ⚔️ ${esc(y.b.name)} <small class="muted">${y.third ? '🥉 ' : y.kind === 'final' ? '🏆 ' : ''}${esc(kindLabel(y))} · ${esc(hRange(y, { reveal: true }))}${y.surprise ? ' 🔒' : ''}</small></span>
           <span class="row" style="gap:4px"><input type="datetime-local" data-dt="${esc(y.id)}" value="${y.startAt ? toLocalInput(y.startAt) : ''}"><button class="btn sm primary" type="button" data-sch="${esc(y.id)}">${y.startAt ? 'غيّر الموعد' : 'حدد الموعد'}</button>${y.startAt ? `<button class="btn sm gold" type="button" data-proj="${esc(y.id)}">📺 اعرض</button>` : ''}</span></div>`).join('')}</div>` : ''}
         <div class="hero-tabs">${x.classIds.map((c) => `<button type="button" class="chip${view === c ? ' on' : ''}" data-v="${esc(c)}">${esc(className(c))}</button>`).join('')}<button type="button" class="chip${view === 'inter' ? ' on' : ''}" data-v="inter">🌍 النخبة</button></div>
         ${bracketHtml(ms, { stage: view === 'inter' ? 'inter' : 'class', classId: view, me: null })}`;
       $$('[data-v]', m).forEach((b) => (b.onclick = () => { view = b.dataset.v; paint(m); }));
       $$('[data-proj]', m).forEach((b) => (b.onclick = () => heroProjector(tid, b.dataset.proj)));
+      $('#hrwSave', m) && ($('#hrwSave', m).onclick = async (e) => {
+        const b = e.currentTarget, rw = { ...R, on: $('#hrwOn', m).checked };
+        $$('[data-hrw]', m).forEach((i) => (rw[i.dataset.hrw] = Math.max(0, Math.round(+i.value || 0))));
+        b.disabled = true;
+        try { x.rw = rw; await store.saveTourney({ id: tid, rw }); await heroRewards(x); toast('🪙 حُفظت المكافآت ومُنح المستحق.'); paint(m); } catch (er) { toast('تعذر الحفظ: ' + (er.code || er.message)); b.disabled = false; }
+      });
       $$('[data-ctl]', m).forEach((h) => { const y = ms.find((z) => z.id === h.dataset.ctl); if (y) mountHeroCtl(h, tid, y); });
       $$('[data-tjp]', m).forEach((b) => (b.onclick = () => playHeroAudio(b, tid, b.dataset.tjp)));
       $$('[data-cmp]', m).forEach((b) => (b.onclick = () => { const y = ms.find((z) => z.id === b.dataset.cmp); if (y) heroCompare(tid, y); }));

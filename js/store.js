@@ -160,6 +160,9 @@ const local = {
   async setLive(tid, mid, side, d) { const all = LS.get('tlive_' + tid, {}); all[mid] = { ...(all[mid] || {}), [side]: { ...((all[mid] || {})[side] || {}), ...d, at: now() } }; LS.set('tlive_' + tid, all); },
   async setLiveGo(tid, mid, k, at) { const all = LS.get('tlive_' + tid, {}); const d = all[mid] || {}; d.go = { ...(d.go || {}), [k]: at }; all[mid] = d; LS.set('tlive_' + tid, all); },
   async getLive(tid, mid) { return LS.get('tlive_' + tid, {})[mid] || {}; },
+  async setPick(tid, mid, pn, side) { const m = LS.get('tpick', {}); m[`${tid}/${mid}/${pn}`] = side; LS.set('tpick', m); },
+  async getPick(tid, mid, pn) { return LS.get('tpick', {})[`${tid}/${mid}/${pn}`] || null; },
+  async listPicks(tid, mid) { return Object.entries(LS.get('tpick', {})).filter(([k]) => k.startsWith(`${tid}/${mid}/`)).map(([k, side]) => ({ pn: k.split('/').pop(), side })); },
   async pingHere(tid, mid, who) { const m = LS.get('there', {}); m[`${tid}/${mid}/${who}`] = Date.now(); LS.set('there', m); },
   async getHere(tid, mid) { const m = LS.get('there', {}), o = {}; Object.entries(m).forEach(([k, v]) => { if (k.startsWith(`${tid}/${mid}/`)) o[k.split('/').pop()] = v; }); return o; },
   watchLive(tid, mid, cb) { let last = ''; const tick = () => { const v = JSON.stringify(LS.get('tlive_' + tid, {})[mid] || {}); if (v !== last) { last = v; cb(JSON.parse(v)); } }; tick(); const iv = setInterval(tick, 700); return () => clearInterval(iv); },
@@ -419,6 +422,7 @@ const local = {
   async setMyLook(pn, look) { const m = LS.get('looks', {}); m['u' + pn] = { ...(look || {}), pn }; LS.set('looks', m); },
   async saveRewards(pn, patch) { const r = LS.get('roster', {}); r[pn] = { ...(r[pn] || {}), ...patch }; LS.set('roster', r); },
   async grantItem(pn, id) { const r = LS.get('roster', {}); if (r[pn]) { r[pn].owned = [...new Set([...(r[pn].owned || []), id])]; LS.set('roster', r); } },
+  async setDisc(pn, d) { const r = LS.get('roster', {}); if (r[pn]) { r[pn].wallet = { ...(r[pn].wallet || {}), disc: d }; LS.set('roster', r); } },
   async grantCoins(pn, n) { const r = LS.get('roster', {}); if (r[pn]) { r[pn].wallet = { ...(r[pn].wallet || {}), bonus: (r[pn].wallet?.bonus || 0) + n }; LS.set('roster', r); } },
   async getVoice() { return LS.get('voice', null); },
   // موعد العد التنازلي لإعلان الفائزين (يحدده المعلم، وإلا فبداية الشهر)
@@ -681,6 +685,10 @@ async function makeCloud() {
     async setLiveGo(tid, mid, k, at) { await setDoc(doc(db, 'tourneys', tid, 'live', mid), { go: { [k]: at } }, { merge: true }); },
     async getLive(tid, mid) { const d = await getDoc(doc(db, 'tourneys', tid, 'live', mid)); return d.exists() ? d.data() : {}; },
     // 🟢 حضور المتسابقَين والمعلم في المباراة المباشرة (وثائق منفصلة لا تدخل في عدّاد المشاهدين)
+    // 🔮 توقّعات الجمهور للفائز
+    async setPick(tid, mid, pn, side) { await setDoc(doc(db, 'tourneys', tid, 'live', `k_${mid}_${pn}`), { pk: mid, pn, side, at: Date.now() }); },
+    async getPick(tid, mid, pn) { const d = await getDoc(doc(db, 'tourneys', tid, 'live', `k_${mid}_${pn}`)); return d.exists() ? d.data().side : null; },
+    async listPicks(tid, mid) { return (await getDocs(query(collection(db, 'tourneys', tid, 'live'), where('pk', '==', mid)))).docs.map((d) => ({ pn: d.data().pn, side: d.data().side })); },
     async pingHere(tid, mid, who) { await setDoc(doc(db, 'tourneys', tid, 'live', `p_${mid}_${who}`), { pm: mid, who, at: Date.now() }); },
     async getHere(tid, mid) { const o = {}; (await getDocs(query(collection(db, 'tourneys', tid, 'live'), where('pm', '==', mid)))).docs.forEach((d) => { const x = d.data(); o[x.who] = x.at || 0; }); return o; },
     watchLive(tid, mid, cb) { return onSnapshot(doc(db, 'tourneys', tid, 'live', mid), (s) => cb(s.exists() ? s.data() : {}), (e) => console.warn('live', e)); },
@@ -1067,6 +1075,7 @@ async function makeCloud() {
     async saveRewards(pn, patch) { await updateDoc(doc(db, 'roster', pn), patch); },
     async grantItem(pn, id) { const r = doc(db, 'roster', pn); const d = await getDoc(r); await updateDoc(r, { owned: [...new Set([...(d.data()?.owned || []), id])] }); },
     async grantCoins(pn, n) { await updateDoc(doc(db, 'roster', pn), { 'wallet.bonus': increment(n) }); },
+    async setDisc(pn, d) { await updateDoc(doc(db, 'roster', pn), { 'wallet.disc': d }); },
     async getVoice() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'voice')); return d.exists() ? d.data() : null; },
     async getCountdown() { await ensureAnon(); const d = await getDoc(doc(db, 'leaderboard', 'countdown')); return d.exists() ? d.data() : null; },
     async setCountdown(x) { await setDoc(doc(db, 'leaderboard', 'countdown'), { ...x, at: now() }); },
