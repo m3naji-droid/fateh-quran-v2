@@ -19,10 +19,20 @@ const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 export const isHidden = (m, now = Date.now()) => !!(m?.live && (!m.startAt || now < new Date(m.startAt).getTime()));
 /** موعد دور كل متنافس في المباراة المباشرة. live: وثيقة البث (تُعرف بها نهاية الأول مبكراً) */
 export function turnTimes(m, live = {}, now = Date.now()) {
-  const s = m.startAt ? new Date(m.startAt).getTime() : 0, aEnd = s + TURN_MIN * 60e3;
-  const A = live?.a, fin = A?.fin && (A.tb || 0) === (m.tb || 0) && A.at ? Math.min(Date.parse(A.at), aEnd) : (m.ra && m.ra.at ? Math.min(Date.parse(m.ra.at), aEnd) : null);
-  const bStart = (fin || aEnd) + PREP_S * 1000;
-  return { aStart: s, aEnd, bStart, bEnd: bStart + TURN_MIN * 60e3, aDone: !!fin || now >= aEnd, turn: !s || now < s ? null : now < (fin || aEnd) ? 'a' : now < bStart ? 'prep' : now < bStart + TURN_MIN * 60e3 ? 'b' : 'end' };
+  const tb = m.tb || 0, s = m.startAt ? new Date(m.startAt).getTime() : 0, go = live?.go || {}, T = TURN_MIN * 60e3;
+  // ▶️ إذن البدء: يكتبه المعلم إن كان حاضراً، أو جهاز المتسابق نفسه إن غاب المعلم. وقت الإذن هو بداية الدور فعلاً
+  const A = live?.a, aOn = A?.on && (A.tb || 0) === tb;
+  const gA = go['a' + tb] || 0, aStart = gA || s, aEnd = aStart + T;
+  const fin = A?.fin && (A.tb || 0) === tb && A.at ? Math.min(Date.parse(A.at), aEnd) : (m.ra && m.ra.at ? Math.min(Date.parse(m.ra.at), aEnd) : null);
+  const bReady = (fin || aEnd) + PREP_S * 1000, B = live?.b, bOn = B?.on && (B.tb || 0) === tb;
+  const gB = go['b' + tb] || 0, bStart = gB || bReady, bEnd = bStart + T;
+  const turn = !s || now < s ? null
+    : !gA && !aOn && !fin && now < aEnd ? 'waitA'
+    : now < (fin || aEnd) ? 'a'
+    : now < bReady ? 'prep'
+    : !gB && !bOn && now < bEnd ? 'waitB'
+    : now < bStart ? 'prep' : now < bEnd ? 'b' : 'end';
+  return { aStart, aEnd, bReady, bStart, bEnd, gA, gB, aDone: !!fin || now >= aEnd, turn };
 }
 export const rangeText = (m, { reveal = false } = {}) => (!reveal && isHidden(m) ? `🎁 مقطع مفاجئ من ${ar(m.to - m.from + 1)} ${m.to - m.from + 1 <= 10 ? 'آيات' : 'آية'} يُكشف عند البدء`
   : `سورة ${surahName(m.surah)}${m.from === 1 && m.to === ayahCount(m.surah) ? '' : ` ${ar(m.from)}–${ar(m.to)}`}`);
@@ -73,7 +83,7 @@ export function matchWinner(m, now = Date.now()) {
   if (ra?.pend || rb?.pend) return null; // تسجيل لم يتعرف عليه الجهاز: ينتظر تقييم المعلم
   if (ra?.aiPend || rb?.aiPend) return null; // 🎵 تحليل التجويد الإلزامي لم يكتمل: لا تُحسم المباراة حتى يكتمل
   if (ra && rb) return Math.abs(ra.s - rb.s) < TIE_GAP ? 'tie' : ra.s > rb.s ? m.a.pn : m.b.pn;
-  const end = m.live ? (m.startAt ? new Date(m.startAt).getTime() + (LIVE_MIN + 2) * 60e3 : Infinity) : new Date(m.deadline || 0).getTime();
+  const end = m.live ? (m._end ?? (m.startAt ? new Date(m.startAt).getTime() + (LIVE_MIN + 2) * 60e3 : Infinity)) : new Date(m.deadline || 0).getTime();
   if (now > end) { if (ra && !rb) return m.a.pn; if (rb && !ra) return m.b.pn; }
   return null;
 }
@@ -151,7 +161,7 @@ export function advance(t, matches, now = new Date()) {
       res.updates.push({ id: m.id, patch: { ra: null, rb: null, tb: (m.tb || 0) + 1, hist: [...(m.hist || []), { surah: m.surah, from: m.from, to: m.to, ra: m.ra, rb: m.rb }], ...nx, ...(m.live ? { startAt: new Date(ms + 60e3).toISOString() } : { deadline: new Date(ms + 24 * 3600e3).toISOString() }) } });
       return;
     }
-    const end = m.live ? (m.startAt ? new Date(m.startAt).getTime() + (LIVE_MIN + 2) * 60e3 : Infinity) : new Date(m.deadline).getTime();
+    const end = m.live ? (m._end ?? (m.startAt ? new Date(m.startAt).getTime() + (LIVE_MIN + 2) * 60e3 : Infinity)) : new Date(m.deadline).getTime();
     // لم يسلّم أي منهما في المهلة: قرعة مباشرة بلا تمديد
     if (ms > end && !m.ra && !m.rb) { const w2 = Math.random() < 0.5 ? m.a.pn : m.b.pn; res.updates.push({ id: m.id, patch: { done: true, winner: w2, draw: true } }); m.done = true; m.winner = w2; res.events.push({ type: 'draw', m }); }
   });

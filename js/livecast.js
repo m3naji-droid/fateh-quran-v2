@@ -8,7 +8,7 @@ const SLICE = 4000;
 const pickMime = () => ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'].find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || '';
 
 export class LiveCaster {
-  constructor(stream, { tid, key, onChunk = () => {} }) { Object.assign(this, { stream, tid, key, onChunk, n: 0, active: false, rec: null, mime: pickMime() }); }
+  constructor(stream, { tid, key, onChunk = () => {}, onFail = () => {} }) { Object.assign(this, { stream, tid, key, onChunk, onFail, n: 0, up: 0, fails: 0, active: false, rec: null, mime: pickMime(), t0: Date.now() }); }
   start() {
     if (this.active || !this.stream || !window.MediaRecorder) return;
     this.active = true; this.next();
@@ -20,9 +20,9 @@ export class LiveCaster {
     const parts = [];
     rec.ondataavailable = (e) => e.data?.size && parts.push(e.data);
     rec.onstop = () => {
-      if (!parts.length) return;
+      if (!parts.length) { this.empty = (this.empty || 0) + 1; return; }
       const blob = new Blob(parts, { type: rec.mimeType || this.mime || 'audio/webm' }), n = ++this.n;
-      store.saveLiveChunk(this.tid, `${this.key}_${n}`, blob).then(() => this.onChunk(n)).catch((e) => console.warn('livecast up', e));
+      store.saveLiveChunk(this.tid, `${this.key}_${n}`, blob).then(() => { this.up++; this.fails = 0; this.onChunk(n); }).catch((e) => { this.fails++; console.warn('livecast up', e); this.onFail(e); });
     };
     const old = this.rec; this.rec = rec;
     rec.start();

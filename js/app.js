@@ -119,12 +119,18 @@ import { train, predict, studentRates, riskyWords, weakRules, segmentRules, pack
 import { aiEnabled, analyze as aiAnalyze, describe as aiDescribe, AI_NOTICE, health as aiHealth, setTokenProvider } from './tajweed-ai.js';
 /** 🎙️ تسجيل متنافس في مباراة الأبطال: المحفوظ كاملاً، وإلا يُجمع من مقاطع البث المباشر احتياطاً */
 async function heroAudio(tid, key, onProgress) {
-  const d = await store.getMatchAudio(tid, key).catch(() => null);
+  const d = (await store.getMatchAudio(tid, key).catch(() => null)) || (await store.getMatchAudio(tid, key + '_r').catch(() => null));
   if (d?.b64) return { blob: b64ToBlob(d.b64, d.mime || 'audio/webm'), src: 'rec' };
   const { stitchLive } = await import('./livecast.js');
   const blob = await stitchLive(tid, 'L_' + key, { onProgress });
   return blob ? { blob, src: 'live' } : null;
 }
+/** 🟢 أضواء الحضور في المباراة المباشرة */
+function hereHtml(o, otherName) {
+  const dot = (on, t) => `<span class="here-dot${on ? ' on' : ''}">${on ? '🟢' : '⚪'} ${esc(t)}</span>`;
+  return `<div class="here-row">${o.me ? dot(true, 'أنت') : ''}${'a' in o ? dot(o.a, otherName) : ''}${'b' in o ? dot(o.b, otherName) : ''}${dot(o.t, 'المعلم')}</div>`;
+}
+const HERE = {}; let hereIv = 0;
 /** زر «استمع»: يشغّل تسجيل المتنافس (أو المجمّع من البث) */
 async function playHeroAudio(b, tid, key, label = '🔊 استمع') {
   b.disabled = true; b.textContent = '⏳ يُجهَّز…';
@@ -1940,23 +1946,43 @@ function viewStudent(app) {
     if (!hasRecognition) { body.innerHTML = '<div class="notice">التصحيح الآلي غير متاح في هذا المتصفح. افتح المقرأة في Chrome أو Safari الحديث لتخوض المباراة.</div>'; return; }
     // 🎙️ المباراة المباشرة بالدور: يقرأ «a» أولاً ثم «b»، والمقطع مفاجأة حتى دور كل منهما، ولا يسمع أحدهما الآخر
     if (m.live) {
-      const T0 = turnTimes(m, LIVE_S[mid] || {});
-      const myStart = side === 'a' ? T0.aStart : T0.bStart;
-      if (!m.startAt || Date.now() < myStart) {
+      const tb = m.tb || 0, gk = side + tb;
+      // 🟢 حضوري في المباراة (يراه المعلم والمنافس)
+      clearInterval(hereIv); const ping = () => { if (!body.isConnected) return clearInterval(hereIv); store.pingHere(heroT.id, mid, side).catch(() => {}); store.getHere(heroT.id, mid).then((h) => (HERE[mid] = h || {})).catch(() => {}); };
+      ping(); hereIv = setInterval(ping, 12000);
+      const myGo = (LIVE_S[mid]?.go || {})[gk] || 0;
+      if (!m.startAt || !myGo) {
+        let asking = 0;
         const draw0 = () => {
-          const T = turnTimes(m, LIVE_S[mid] || {}), st = side === 'a' ? T.aStart : T.bStart, now = Date.now();
-          const s = Math.max(0, Math.round((st - now) / 1000)), oth = esc(other.name);
-          const phase = !m.startAt ? 'لم يحدد المعلم الموعد بعد.' : now < T.aStart ? (side === 'a' ? `تبدأ أنت أولاً ${fmtTimeOf(m.startAt)}، ثم يقرأ ${oth}.` : `يبدأ ${oth} أولاً ${fmtTimeOf(m.startAt)}، ثم دورك. لن تسمعه ولن ترى مقطعه.`)
+          const L = LIVE_S[mid] || {}, T = turnTimes(m, L), now = Date.now(), g = (L.go || {})[gk];
+          if (m.startAt && g) { clearInterval(iv); offLive?.(); stopCheer(); openMatch(mid); return; }
+          const H = HERE[mid] || {}, on = (k) => now - (H[k] || 0) < 40e3, tHere = on('t');
+          const W = side === 'a' ? 'waitA' : 'waitB', due = side === 'a' ? T.aStart : T.bReady;
+          const over = m.startAt && ((side === 'a' && !T.gA && ['prep', 'waitB', 'b', 'end'].includes(T.turn)) || (side === 'b' && T.turn === 'end'));
+          // ▶️ حان دوري: إن كان المعلم حاضراً ننتظر إذنه، وإلا نبدأ مباشرة
+          if (m.startAt && T.turn === W && !tHere && now - asking > 8000) {
+            asking = now; const at = Date.now();
+            LIVE_S[mid] = { ...L, go: { ...(L.go || {}), [gk]: at } };
+            store.setLiveGo(heroT.id, mid, gk, at).catch(() => (asking = 0));
+            return draw0();
+          }
+          const s = Math.max(0, Math.round((due - now) / 1000)), oth = esc(other.name);
+          const phase = !m.startAt ? 'لم يحدد المعلم الموعد بعد.'
+            : over ? '⌛ انتهى وقت دورك في المباراة.'
+            : T.turn === W ? '⏳ حان دورك! بانتظار إذن المعلم للبدء… ابقَ مستعداً.'
+            : now < T.aStart ? (side === 'a' ? `تبدأ أنت أولاً ${fmtTimeOf(m.startAt)}، ثم يقرأ ${oth}.${tHere ? ' سيأذن لك المعلم بالبدء.' : ''}` : `يبدأ ${oth} أولاً ${fmtTimeOf(m.startAt)}، ثم دورك. لن تسمعه ولن ترى مقطعه.`)
+            : T.turn === 'waitA' ? `⏳ ${oth} ينتظر إذن المعلم ليبدأ…`
             : T.turn === 'a' ? `🎙️ ${oth} يقرأ الآن… استعد، دورك بعده (لا تسمعه ولا ترى المقطع).` : `⏳ انتهى ${oth}، استعد! يبدأ دورك بعد لحظات.`;
           const el = $('#hmWait', body);
           if (!el) { body.innerHTML = `<span class="hw-viewers" id="hmV" hidden></span><div class="card stack hero-wait" id="hmWait"></div><div id="hmCheer" class="card" style="margin-top:12px"></div>`; offCheer = mountCheer($('#hmCheer', body), { tid: heroT.id, m, me, canSend: false, title: false }); watchCount(mid, $('#hmV', body)); }
-          $('#hmWait', body).innerHTML = `<b>📺 مباراة مباشرة بالدور</b><p style="margin:0">${phase}</p>${m.startAt ? `<div class="hero-count" id="hmCount">${ar(Math.floor(s / 60))}:${ar(String(s % 60).padStart(2, '0'))}</div>` : ''}<span class="small muted">لكل منكما ${ar(TURN_MIN)} دقائق، والمقطع مفاجأة يُكشف عند بدء دورك. ابقَ في هذه الصفحة، وسيُفتح التسميع تلقائياً.</span>`;
-          if (m.startAt && now >= st) { clearInterval(iv); offLive?.(); stopCheer(); openMatch(mid); }
+          const showCount = m.startAt && !over && T.turn !== W && now < due;
+          $('#hmWait', body).innerHTML = `<b>📺 مباراة مباشرة بالدور</b>${hereHtml({ me: true, [side === 'a' ? 'b' : 'a']: on(side === 'a' ? 'b' : 'a'), t: tHere }, other.name)}<p style="margin:0">${phase}</p>${showCount ? `<div class="hero-count" id="hmCount">${ar(Math.floor(s / 60))}:${ar(String(s % 60).padStart(2, '0'))}</div>` : ''}<span class="small muted">لكل منكما ${ar(TURN_MIN)} دقائق، والمقطع مفاجأة يُكشف عند بدء دورك. ابقَ في هذه الصفحة، وسيُفتح التسميع تلقائياً.</span>`;
         };
-        offLive?.(); offLive = store.watchLive(heroT.id, mid, (d) => { LIVE_S[mid] = d || {}; });
+        offLive?.(); offLive = store.watchLive(heroT.id, mid, (d) => { const g0 = (LIVE_S[mid]?.go || {})[gk]; LIVE_S[mid] = d || {}; if (g0 && !(LIVE_S[mid].go || {})[gk]) LIVE_S[mid].go = { ...(LIVE_S[mid].go || {}), [gk]: g0 }; });
         const iv = setInterval(() => { if (!body.isConnected) { clearInterval(iv); return; } draw0(); }, 500); draw0();
         return;
       }
+      const myStart = myGo;
       endMs = myStart + TURN_MIN * 60e3;
       $('#hmSub', app).textContent = `${heroT.name || 'الأبطال'} · ${hRange(m, { reveal: true })}`;
     }
@@ -1967,6 +1993,20 @@ function viewStudent(app) {
     let liveT = 0, cast = null;
     const liveKey = `L_${m.id}_${side}_${m.tb || 0}`;
     const stIx = { correct: 'c', wrong: 'w', missing: 'm' };
+    let recAt = 0; // بدء التسجيل
+    if (m.live) {
+      body.insertAdjacentHTML('afterbegin', '<div id="hmHere"></div><div id="hmWarn" class="notice hm-warn" hidden></div>');
+      // ⚠️ تنبيه مباشر إن لم تصل مقاطع التسجيل إلى الخادم خلال ١٥ ثانية
+      const wv = setInterval(() => {
+        if (!body.isConnected) return clearInterval(wv);
+        const H = HERE[mid] || {}, now = Date.now(), on = (k) => now - (H[k] || 0) < 40e3, oS = side === 'a' ? 'b' : 'a';
+        const hh = $('#hmHere', body); if (hh) hh.innerHTML = hereHtml({ me: true, [oS]: on(oS), t: on('t') }, other.name);
+        const w = $('#hmWarn', body); if (!w || !recAt || now - recAt < 15000) return;
+        const bad = !cast || cast.up === 0 || cast.fails >= 2;
+        w.hidden = !bad;
+        if (bad) w.innerHTML = '⚠️ <b>تسجيلك لا يصل إلى الخادم!</b> تحقق من الإنترنت ولا تغلق الصفحة. إن استمر هذا التنبيه أخبر معلمك فوراً.';
+      }, 2000);
+    }
     comp = mountRecite($('#hmRc', body), {
       surah: m.surah, from: m.from, to: m.to, mode: heroT.mode === 'recite' ? 'recite' : 'hifz', lockMode: true, noHint: true, noAi: true, noListen: true, capCheck: true,
       maxSeconds: m.live ? Math.max(30, Math.round((endMs - Date.now()) / 1000)) : 600,
@@ -1974,7 +2014,7 @@ function viewStudent(app) {
       onActivity: (sec) => logAct('practice', sec),
       onLive: m.live ? (res) => { const now = Date.now(); if (now - liveT < 1500) return; liveT = now; store.setLive(heroT.id, m.id, side, { done: res.done, total: res.total, ok: res.counts?.correct || 0, on: true, tb: m.tb || 0, st: (res.status || []).slice(0, res.position || 0).map((x) => stIx[x] || '-').join(''), n: cast?.n || 0 }).catch(() => {}); } : null,
       // 🔊 بث التلاوة للمشاهدين (المنافس لا يسمع)
-      onStart: m.live ? (stream) => { if (!stream || cast) return; import('./livecast.js').then(({ LiveCaster }) => { cast = new LiveCaster(stream, { tid: heroT.id, key: liveKey, onChunk: (n) => store.setLive(heroT.id, m.id, side, { on: true, tb: m.tb || 0, n }).catch(() => {}) }); cast.start(); }).catch(() => {}); store.setLive(heroT.id, m.id, side, { on: true, fin: false, tb: m.tb || 0, n: 0, st: '', done: 0, total: 0, ok: 0 }).catch(() => {}); } : null,
+      onStart: m.live ? (stream) => { recAt = recAt || Date.now(); if (!stream || cast) return; import('./livecast.js').then(({ LiveCaster }) => { cast = new LiveCaster(stream, { tid: heroT.id, key: liveKey, onChunk: (n) => store.setLive(heroT.id, m.id, side, { on: true, tb: m.tb || 0, n }).catch(() => {}) }); cast.start(); }).catch(() => {}); store.setLive(heroT.id, m.id, side, { on: true, fin: false, tb: m.tb || 0, n: 0, st: '', done: 0, total: 0, ok: 0 }).catch(() => {}); } : null,
       onFinal: (sub, blob, dur) => { cast?.stop(); setTimeout(() => submitMatch(m, side, sub, blob, dur, body), 0); },
     });
   }
@@ -2010,9 +2050,12 @@ function viewStudent(app) {
       }
       pen = ai ? Math.min(AI_MAX, (ai.errors?.length || 0) * AI_PENALTY) : 0;
       // حفظ التسجيل الكامل (محاولتان)؛ إن تعذّر يبقى سماعه ممكناً من مقاطع البث
+      if (blob && blob.size >= 2000) await import('./herobak.js').then((B) => B.bakPut(heroT.id, `${m.id}_${side}_${m.tb || 0}`, blob)).catch(() => {});
       if (blob && blob.size >= 2000) for (let k = 0; k < 2 && !saved; k++) { try { saved = (await store.saveMatchAudio(heroT.id, `${m.id}_${side}_${m.tb || 0}`, blob)) !== false; } catch (e) { console.warn('save audio', e); } }
     }
     // التجويد إلزامي في المباشرة: إن تعذّر تحليله هنا تبقى النتيجة مبدئية، ويُكمله جهاز المعلم من التسجيل قبل حسم المباراة
+    if (saved) import('./herobak.js').then((B) => B.bakDel(heroT.id, `${m.id}_${side}_${m.tb || 0}`)).catch(() => {});
+    else if (blob && blob.size >= 2000) setTimeout(() => import('./herobak.js').then((B) => B.bakFlush()).catch(() => {}), 30000);
     const aiPend = m.live && !ai && aiEnabled(); // التجويد إلزامي: بلا تحليل تبقى النتيجة مبدئية حتى يحلّلها المعلم
     const r = { p, s: Math.max(0, Math.round((p - pen) * 10) / 10), wpm: sub.wpm || 0, dur: Math.round(dur || 0), at: new Date().toISOString(), ...(m.live ? { ai: ai ? ai.errors.length : null, pen, src, aud: saved ? 1 : 0, kb: Math.round((blob?.size || 0) / 1024), dev: { os: sub.dev?.os || '', br: sub.dev?.br || '' }, ...(aiPend ? { aiPend: 1 } : {}) } : {}) };
     body.innerHTML = '<div class="loading">جارٍ حفظ نتيجتك…</div>';
@@ -2546,6 +2589,7 @@ function viewStudent(app) {
     loadExamS();
     store.getCarCfg().then((c) => { const on = carVisible(c, me.id, me.classId); FEAT.car = { on, reciter: c?.reciter || '' }; paintFeat(); const cta = $('#carCta', app); if (cta) cta.hidden = !on; }).catch(() => { FEAT.car = { on: false }; paintFeat(); });
     store.getPlay(me.id).then((st) => { FEAT.stars = Object.values(st?.st || {}).reduce((n, r) => n + ['t1', 't2', 't3'].filter((k) => r?.[k]).length, 0); paintFeat(); }).catch(() => {});
+    if (!isGuest()) setTimeout(() => import('./herobak.js').then((B) => B.bakFlush()).catch(() => {}), 8000); // 💾 تسجيلات مباريات لم تصل
     store.getPlayCfg().then((c) => { const on = !!c && (c.mode === 'all' || (c.mode === 'classes' && (c.classes || []).includes(me.classId)) || (c.mode === 'pns' && (c.pns || []).includes(me.id))); FEAT.playOk = true; paintFeat(); if (on !== playOn) { playOn = on; if ($('#stBody', app) && !offPlay) draw(); } if (on && c.duel !== false && !isGuest()) duelGlobal(); }).catch(() => {});
     loadKhatmas().then(() => { if (openKhId) { const id = openKhId; openKhId = null; openKhatma(id); } });
     // تقييمات المعلم تصل فوراً (حتى أثناء التلاوة)
@@ -6708,6 +6752,41 @@ function viewTeacher(app) {
     } catch (e) { toast('تعذر التحليل: ' + (e.code || e.message)); }
     finally { heroAiBusy.delete(key); b.disabled = false; b.textContent = lbl; if (asked) manageTourney(tid); }
   }
+  /** ⚖️ المقارنة بالدقة وحدها للطرفين (يُلغى خصم التجويد عن الاثنين) */
+  async function heroCompare(tid, m) {
+    const fix = (r) => { const n = { ...r, s: r.p ?? r.s, pen: 0, aiOff: 1 }; delete n.aiPend; return n; };
+    const ra = fix(m.ra), rb = fix(m.rb), w = matchWinner({ ...m, ra, rb, done: false, winner: null });
+    const nm = (pn) => (pn === m.a.pn ? m.a : m.b).name;
+    let msg = `يُلغى خصم التجويد عن الطرفين وتُقارن الدقة وحدها:\n${m.a.name}: ${ar(ra.s)}٪\n${m.b.name}: ${ar(rb.s)}٪\n\n`;
+    msg += w === 'tie' ? (m.done ? `⚖️ تعادل؛ سيبقى الفائز المعلن (${nm(m.winner)}). إن أردت حسماً عادلاً فاختر «أعد المباراة».` : '⚖️ تعادل؛ تُجرى جولة فاصلة تلقائياً.') : `الفائز: ${nm(w)}${m.done && w !== m.winner ? ` (بدل ${nm(m.winner)})` : ''}.`;
+    const ok = await confirmBox(msg, 'اعتمد المقارنة');
+    if (ok) {
+      try {
+        const patch = { ra, rb };
+        if (m.done && w && w !== 'tie' && w !== m.winner) { if (await heroFlip(tid, m, w)) patch.winner = w; else toast('لم يتغير الفائز لأن مباراته التالية بدأت.'); }
+        await store.updateMatch(tid, m.id, patch); toast('⚖️ اعتُمدت المقارنة بالدقة للطرفين.');
+      } catch (e) { toast('تعذر الحفظ: ' + (e.code || e.message)); }
+    }
+    manageTourney(tid);
+  }
+  /** 🔁 إعادة مباراة مباشرة بمقطع مفاجئ جديد (يحدد المعلم موعدها) */
+  async function heroRematch(tid, m) {
+    const x = (D.tourneys || []).find((t) => t.id === tid), ms = D.hMatches?.[tid] || [];
+    const later = ms.filter((y) => y.round > m.round && !y.bye && [y.a?.pn, y.b?.pn].some((pn) => pn === m.a.pn || pn === m.b.pn));
+    if (later.some((y) => y.ra || y.rb || (y.startAt && new Date(y.startAt).getTime() < Date.now()))) { toast('لا يمكن إعادتها: المباراة التالية لأحدهما بدأت.'); return; }
+    const ok = await confirmBox(`إعادة مباراة ${m.a.name} ⚔️ ${m.b.name} بمقطع مفاجئ جديد؟\nتُحفظ النتيجة الحالية في السجل، وتحدد أنت الموعد الجديد، ويُبلَّغ المتسابقان.${m.done ? '\nإن تغيّر الفائز يُبدَّل في المباراة التالية تلقائياً.' : ''}`, 'أعد المباراة');
+    if (!ok) return manageTourney(tid);
+    try {
+      const nx = tiebreak(m, x, [...heroUsed(ms, m.a.pn), ...heroUsed(ms, m.b.pn)]);
+      await store.updateMatch(tid, m.id, { ra: null, rb: null, tb: (m.tb || 0) + 1, hist: [...(m.hist || []), { surah: m.surah, from: m.from, to: m.to, ra: m.ra || null, rb: m.rb || null, re: 1 }], ...nx, startAt: null, done: false, winner: null, rematch: 1, prevWinner: m.winner || null, surprise: true });
+      if (x?.status === 'done') { await store.saveTourney({ id: tid, status: 'running', champion: null, runnerUp: null, third: null, doneAt: null }); Object.assign(x, { status: 'running', champion: null, runnerUp: null, third: null }); await loadHeroesT(); }
+      const items = [];
+      for (const [p, o] of [[m.a, m.b], [m.b, m.a]]) { try { items.push({ notif: await store.addStudentNotif(p.pn, { type: 'hero', title: `🔁 إعادة مباراتك ضد ${o.name}`, body: 'قرر المعلم إعادة المباراة بمقطع مفاجئ جديد. سيصلك الموعد قريباً.', link: `./#/student/hero/${m.id}`, tag: 'hero-' + m.id }), student: p.pn }); } catch {} }
+      await sendPushBatch(items).catch(() => {});
+      toast('🔁 أُعيدت المباراة. حدد موعدها من «📺 المباريات المباشرة».');
+    } catch (e) { toast('تعذرت الإعادة: ' + (e.code || e.message)); }
+    manageTourney(tid);
+  }
   /** قلب الفائز بعد إعادة التحليل: يبدّل المتسابقَين في المباريات التالية إن لم تبدأ بعد */
   async function heroFlip(tid, m, w) {
     const ms = D.hMatches?.[tid] || [], oldW = m.winner === m.a.pn ? m.a : m.b, newW = w === m.a.pn ? m.a : m.b;
@@ -6731,6 +6810,24 @@ function viewTeacher(app) {
     heroBusy = true;
     try {
       const ms = D.hMatches[x.id].map((m) => ({ ...m }));
+      // ⏱ نهاية المباراة المباشرة الفعلية (قد تتأخر بإذن المعلم للبدء)
+      for (const m of ms.filter((y) => y.live && !y.done && y.startAt && Date.now() > new Date(y.startAt).getTime())) {
+        try {
+          const [L, H] = await Promise.all([store.getLive(x.id, m.id), store.getHere(x.id, m.id)]);
+          const T = turnTimes(m, L);
+          m._end = !T.gB && Date.now() - (H.t || 0) < 40e3 && T.turn !== 'end' ? Infinity : T.bEnd + 2 * 60e3;
+        } catch {}
+      }
+      // 🔁 مباراة أُعيدت من دور سابق: تُحسم هنا ويُبدَّل المتأهل في المباريات التالية إن تغيّر
+      const cur = Math.max(0, ...ms.map((m) => m.round));
+      for (const m of ms.filter((y) => y.rematch && !y.done && y.round < cur)) {
+        const w = matchWinner(m);
+        if (w === 'tie') { const nx = tiebreak(m, x, [...heroUsed(ms, m.a.pn), ...heroUsed(ms, m.b.pn)]); await store.updateMatch(x.id, m.id, { ra: null, rb: null, tb: (m.tb || 0) + 1, hist: [...(m.hist || []), { surah: m.surah, from: m.from, to: m.to, ra: m.ra, rb: m.rb }], ...nx, startAt: null }); continue; }
+        if (!w) continue;
+        if (m.prevWinner && w !== m.prevWinner) await heroFlip(x.id, { ...m, winner: m.prevWinner }, w);
+        await store.updateMatch(x.id, m.id, { done: true, winner: w, rematch: null });
+        Object.assign(m, { done: true, winner: w });
+      }
       const r = heroAdvance(x, ms, new Date());
       for (const u of r.updates) await store.updateMatch(x.id, u.id, u.patch);
       if (r.creates.length) await store.saveMatches(x.id, r.creates);
@@ -6893,19 +6990,24 @@ function viewTeacher(app) {
       view = view || (ms.some((y) => y.stage === 'inter') ? 'inter' : x.classIds[0]);
       const need = ms.filter((y) => y.live && !y.done);
       const tj = ms.filter((y) => y.live && !y.bye && (y.ra || y.rb));
-      const tjSt = (r) => !r ? '<span class="muted">لم يسلّم</span>' : r.pend ? '⏳ بانتظار تقييمك' : r.aiPend ? '<b style="color:#b45309">⏳ ينتظر تحليلك</b>' : r.ai > 0 ? `${ar(r.ai)} ملاحظة، خصم ${ar(r.pen)}${r.aiBy ? ' (حلّلتَه)' : ''}` : r.ai === 0 ? 'بلا ملاحظات ✓' : '<b style="color:#b91c1c">⚠️ لم يُحلَّل</b>';
+      const tjSt = (r) => !r ? '<span class="muted">لم يسلّم</span>' : r.pend ? '⏳ بانتظار تقييمك' : r.aiPend ? '<b style="color:#b45309">⏳ ينتظر تحليلك</b>' : r.ai > 0 ? `${ar(r.ai)} ${r.ai >= 3 && r.ai <= 10 ? 'ملاحظات' : 'ملاحظة'}، خصم ${ar(r.pen)}${r.aiBy ? ' (حلّلتَه)' : ''}` : r.ai === 0 ? 'بلا ملاحظات ✓' : '<b style="color:#b91c1c">⚠️ لم يُحلَّل</b>';
       const tjHtml = tj.length ? `<div class="card stack" style="gap:8px"><b>🎵 تجويد المباريات المباشرة</b><p class="small muted" style="margin:0">التحليل لا يجري إلا حين تضغط «حلّل». ويمكنك إعادة تحليل أي تلاوة، وتُعرض عليك النتيجة قبل اعتمادها.</p>
         ${tj.map((y) => `<div class="stack" style="gap:4px;border-top:1px solid var(--line,#e5e7eb);padding-top:6px"><small class="muted">${esc(kindLabel(y))}${y.done ? ` · فاز ${esc((y.winner === y.a.pn ? y.a : y.b).name)}` : ' · ⏳ لم تُحسم'}</small>
           ${['ra', 'rb'].map((k) => { const r = y[k], P = y[k === 'ra' ? 'a' : 'b'], key = `${y.id}_${k === 'ra' ? 'a' : 'b'}_${y.tb || 0}`; return `<div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap"><span><b>${esc(P.name)}</b> ${r && !r.pend ? `${ar(r.s)}٪` : ''} <small>${tjSt(r)}</small>${r && r.aud === 0 ? ' <small class="muted">(لم يُحفظ تسجيله الكامل)</small>' : ''}</span>
-            ${r && !r.pend ? `<span class="row" style="gap:4px"><button class="btn sm ghost" type="button" data-tjp="${esc(key)}">🔊 استمع</button><button class="btn sm ${r.aiPend || r.ai == null ? 'primary' : 'ghost'}" type="button" data-tja="${esc(y.id)}|${k}">🎵 ${r.ai == null ? 'حلّل' : 'أعد التحليل'}</button>${r.aiPend ? `<button class="btn sm ghost" type="button" data-tjs="${esc(y.id)}|${k}">اعتمد بلا تجويد</button>` : ''}</span>` : ''}</div>`; }).join('')}</div>`).join('')}</div>` : '';
-      $('#hmgBody', m).innerHTML = tjHtml + `<p class="small muted" style="margin:0">${esc(stageLabel(x, ms))}${x.champion ? ` · 🏆 ${esc(x.champion.name)}` : ''}</p>${roundEndTxt(x, ms) ? `<p class="hr-end" style="margin:0">${esc(roundEndTxt(x, ms))}</p>` : ''}
+            ${r && !r.pend ? `<span class="row" style="gap:4px"><button class="btn sm ghost" type="button" data-tjp="${esc(key)}">🔊 استمع</button><button class="btn sm ${r.aiPend || r.ai == null ? 'primary' : 'ghost'}" type="button" data-tja="${esc(y.id)}|${k}">🎵 ${r.ai == null ? 'حلّل' : 'أعد التحليل'}</button>${r.aiPend ? `<button class="btn sm ghost" type="button" data-tjs="${esc(y.id)}|${k}">اعتمد بلا تجويد</button>` : ''}</span>` : ''}</div>`; }).join('')}
+          <div class="row" style="gap:6px;flex-wrap:wrap">${y.ra && y.rb && !y.ra.pend && !y.rb.pend ? `<button class="btn sm ghost" type="button" data-cmp="${esc(y.id)}">⚖️ قارن بالدقة للطرفين</button>` : ''}<button class="btn sm ghost danger" type="button" data-rem="${esc(y.id)}">🔁 أعد المباراة</button></div></div>`).join('')}</div>` : '';
+      const ctlMs = need.filter((y) => y.startAt && y.b && new Date(y.startAt).getTime() - Date.now() < 30 * 60e3);
+      $('#hmgBody', m).innerHTML = ctlMs.map((y) => `<div class="card stack" style="gap:6px"><b>🎛️ ${esc(y.a.name)} ⚔️ ${esc(y.b.name)}</b><div data-ctl="${esc(y.id)}"></div></div>`).join('') + tjHtml + `<p class="small muted" style="margin:0">${esc(stageLabel(x, ms))}${x.champion ? ` · 🏆 ${esc(x.champion.name)}` : ''}</p>${roundEndTxt(x, ms) ? `<p class="hr-end" style="margin:0">${esc(roundEndTxt(x, ms))}</p>` : ''}
         ${need.length ? `<div class="card stack" style="gap:8px"><b>📺 المباريات المباشرة</b>${need.map((y) => `<div class="row" style="justify-content:space-between;gap:6px"><span>${esc(y.a.name)} ⚔️ ${esc(y.b.name)} <small class="muted">${y.third ? '🥉 ' : y.kind === 'final' ? '🏆 ' : ''}${esc(kindLabel(y))} · ${esc(hRange(y, { reveal: true }))}${y.surprise ? ' 🔒' : ''}</small></span>
           <span class="row" style="gap:4px"><input type="datetime-local" data-dt="${esc(y.id)}" value="${y.startAt ? toLocalInput(y.startAt) : ''}"><button class="btn sm primary" type="button" data-sch="${esc(y.id)}">${y.startAt ? 'غيّر الموعد' : 'حدد الموعد'}</button>${y.startAt ? `<button class="btn sm gold" type="button" data-proj="${esc(y.id)}">📺 اعرض</button>` : ''}</span></div>`).join('')}</div>` : ''}
         <div class="hero-tabs">${x.classIds.map((c) => `<button type="button" class="chip${view === c ? ' on' : ''}" data-v="${esc(c)}">${esc(className(c))}</button>`).join('')}<button type="button" class="chip${view === 'inter' ? ' on' : ''}" data-v="inter">🌍 النخبة</button></div>
         ${bracketHtml(ms, { stage: view === 'inter' ? 'inter' : 'class', classId: view, me: null })}`;
       $$('[data-v]', m).forEach((b) => (b.onclick = () => { view = b.dataset.v; paint(m); }));
       $$('[data-proj]', m).forEach((b) => (b.onclick = () => heroProjector(tid, b.dataset.proj)));
+      $$('[data-ctl]', m).forEach((h) => { const y = ms.find((z) => z.id === h.dataset.ctl); if (y) mountHeroCtl(h, tid, y); });
       $$('[data-tjp]', m).forEach((b) => (b.onclick = () => playHeroAudio(b, tid, b.dataset.tjp)));
+      $$('[data-cmp]', m).forEach((b) => (b.onclick = () => { const y = ms.find((z) => z.id === b.dataset.cmp); if (y) heroCompare(tid, y); }));
+      $$('[data-rem]', m).forEach((b) => (b.onclick = () => { const y = ms.find((z) => z.id === b.dataset.rem); if (y) heroRematch(tid, y); }));
       $$('[data-tja]', m).forEach((b) => (b.onclick = () => { const [id, k] = b.dataset.tja.split('|'); const y = ms.find((z) => z.id === id); if (y) heroAiRun(tid, y, k, b); }));
       $$('[data-tjs]', m).forEach((b) => (b.onclick = async () => {
         const [id, k] = b.dataset.tjs.split('|'), y = ms.find((z) => z.id === id); if (!y) return;
@@ -6959,12 +7061,50 @@ function viewTeacher(app) {
     });
   }
 
+  /** 🎛️ تحكم المعلم في المباراة المباشرة: أضواء الحضور، إذن البدء لكل دور، وتنبيه إن لم يصل صوت المتسابق.
+   *  وجود هذه اللوحة مفتوحة يعني أن المعلم حاضر، فينتظر المتسابق إذنه للبدء */
+  function mountHeroCtl(host, tid, m, { big = false } = {}) {
+    let L = {}, H = {}, dead = false, busy = false;
+    const tick = async () => {
+      if (dead || !host.isConnected) return stop();
+      store.pingHere(tid, m.id, 't').catch(() => {});
+      try { [L, H] = await Promise.all([store.getLive(tid, m.id), store.getHere(tid, m.id)]); } catch {}
+      paint();
+    };
+    const paint = () => {
+      if (dead || !host.isConnected) return;
+      const mm = (D.hMatches[tid] || []).find((y) => y.id === m.id) || m; Object.assign(m, mm);
+      if (m.done) { host.innerHTML = ''; return; }
+      const now = Date.now(), on = (k) => now - (H[k] || 0) < 40e3, tb = m.tb || 0, T = turnTimes(m, L);
+      const nm = (k) => esc(k === 'a' ? m.a.name : m.b.name);
+      const warn = (k) => { const st = k === 'a' ? T.aStart : T.bStart, X = L[k] || {}; return (X.tb || 0) === tb && now - st > 25000 && !X.fin && !(X.n > 0) ? `<div class="hc-warn">⚠️ صوت ${nm(k)} لا يصل إلى الخادم! اطلب منه التحقق من الإنترنت.</div>` : ''; };
+      const goBtn = (k) => `<button class="btn ${big ? '' : 'sm '}gold" type="button" data-go="${k}">▶ ابدأ دور ${nm(k)}</button>`;
+      const line = !m.startAt ? 'لم يُحدد الموعد بعد.'
+        : T.turn === null ? `تبدأ ${ar(new Date(m.startAt).toLocaleString('ar', { weekday: 'long', hour: 'numeric', minute: '2-digit' }))}. سيبدأ كل متسابق حين تأذن له.`
+        : T.turn === 'waitA' ? `⏳ حان دور ${nm('a')} وينتظر إذنك.`
+        : T.turn === 'a' ? `🎙️ يقرأ الآن: ${nm('a')}`
+        : T.turn === 'prep' ? '⏳ استعداد المتسابق الثاني…'
+        : T.turn === 'waitB' ? `⏳ حان دور ${nm('b')} وينتظر إذنك.`
+        : T.turn === 'b' ? `🎙️ يقرأ الآن: ${nm('b')}` : '⌛ انتهى الوقت، بانتظار النتيجة.';
+      host.innerHTML = `<div class="hero-ctl${big ? ' big' : ''}"><div class="here-row"><span class="here-dot${on('a') ? ' on' : ''}">${on('a') ? '🟢' : '⚪'} ${nm('a')}</span><span class="here-dot${on('b') ? ' on' : ''}">${on('b') ? '🟢' : '⚪'} ${nm('b')}</span><span class="here-dot on">🟢 أنت (المعلم)</span></div>
+        <div class="hc-line">${line}</div>${T.turn === 'waitA' ? goBtn('a') : T.turn === 'waitB' ? goBtn('b') : ''}${T.turn === 'a' ? warn('a') : T.turn === 'b' ? warn('b') : ''}</div>`;
+      $$('[data-go]', host).forEach((b) => (b.onclick = async () => {
+        if (busy) return; busy = true; b.disabled = true;
+        const k = b.dataset.go, at = Date.now();
+        try { await store.setLiveGo(tid, m.id, k + tb, at); L = { ...L, go: { ...(L.go || {}), [k + tb]: at } }; toast(`▶ بدأ دور ${k === 'a' ? m.a.name : m.b.name}`); } catch (e) { toast('تعذر: ' + (e.code || e.message)); }
+        busy = false; paint();
+      }));
+    };
+    const iv = setInterval(tick, 3000), iv2 = setInterval(paint, 1000); tick();
+    function stop() { dead = true; clearInterval(iv); clearInterval(iv2); }
+    return stop;
+  }
   function heroProjector(tid, mid) {
     closeModal(); projOff?.();
     const x = D.tourneys.find((y) => y.id === tid);
     const el = document.createElement('div'); el.className = 'hero-proj'; document.body.appendChild(el);
-    const pb = document.createElement('div'), ch = document.createElement('div'), lv = document.createElement('div'); ch.className = 'hp-cheer'; lv.className = 'hp-live'; el.append(pb, lv, ch);
-    let live = {}, offL = null, view = null, chOff = null, chMid = null;
+    const pb = document.createElement('div'), ch = document.createElement('div'), lv = document.createElement('div'), ct = document.createElement('div'); ch.className = 'hp-cheer'; lv.className = 'hp-live'; ct.className = 'hp-ctl'; el.append(pb, ct, lv, ch);
+    let live = {}, offL = null, view = null, chOff = null, chMid = null, ctOff = null, ctMid = null;
     // 📖🔊 المعلم يرى نص المقطع يتلوّن ويسمع التلاوة مباشرة (وعلى شاشة العرض يسمعها الفصل)
     let LP = {}, lpOn = false, lpKey = '', words = null, LPM = null, vT = 0;
     const stopLP = () => { Object.values(LP).forEach((p) => p.stop()); LP = {}; };
@@ -7000,6 +7140,9 @@ function viewTeacher(app) {
       $$('[data-v]', el).forEach((b) => (b.onclick = () => { view = b.dataset.v; paint(); }));
       if (m?.done && !paint.party) { paint.party = true; confetti(); }
       paintLive(m);
+      const ctlM = m && m.live && !m.done && m.b && m.startAt && new Date(m.startAt).getTime() - Date.now() < 30 * 60e3 ? m : null;
+      if (ctlM && ctMid !== ctlM.id) { ctOff?.(); ctOff = mountHeroCtl(ct, tid, ctlM, { big: true }); ctMid = ctlM.id; }
+      else if (!ctlM && ctOff) { ctOff(); ctOff = null; ctMid = null; ct.innerHTML = ''; }
       // تشجيع الجمهور على شاشة العرض طوال المباراة المباشرة
       const cheerM = m && m.live && !m.done && m.b ? m : null;
       if (cheerM && chMid !== cheerM.id) { chOff?.(); chOff = mountCheer(ch, { tid, m: cheerM, big: true, title: false }); chMid = cheerM.id; }
@@ -7008,7 +7151,7 @@ function viewTeacher(app) {
     const iv = setInterval(paint, 1000);
     const key = (e) => { if (e.key === 'Escape') projOff(); };
     document.addEventListener('keydown', key);
-    projOff = () => { clearInterval(iv); offL?.(); chOff?.(); stopLP(); el.remove(); document.removeEventListener('keydown', key); projOff = null; };
+    projOff = () => { clearInterval(iv); offL?.(); chOff?.(); ctOff?.(); stopLP(); el.remove(); document.removeEventListener('keydown', key); projOff = null; };
     try { el.requestFullscreen?.().catch(() => {}); } catch {}
     paint();
   }
