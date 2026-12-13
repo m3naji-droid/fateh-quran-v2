@@ -78,7 +78,7 @@ const gameOf = (L) => domainOf(L.d)?.game || 'race';
 /* ---------------- أسئلة المصحف (تُولَّد من نص المصحف نفسه فلا يُخطأ فيه) ---------------- */
 const words = (s, a) => ayahText(s, a).split(' ').filter(Boolean);
 const cut = (w, n) => (w.length > n ? w.slice(0, n).join(' ') + ' …' : w.join(' '));
-function genAyat(spec) {
+export function genAyat(spec) {
   const { s, from, to } = spec, n = Math.max(0, spec.n | 0);
   if (!n || !ayahText(s, from)) return [];
   const R = []; for (let a = from; a <= to; a++) R.push(a);

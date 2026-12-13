@@ -2792,7 +2792,9 @@ function viewStudent(app) {
         celeb: () => store.getBoard().then((b) => b?.fx || null).catch(() => null),
         challengeWith: (pn) => newChallenge(pn),
         fxSeen: () => pref.get('fxSeen_' + me.id, ''), setFxSeen: (t) => { pref.set('fxSeen_' + me.id, t); FEAT.qasr && (FEAT.qasr.gifts = 0); paintFeat(); } }); }).catch((e) => { body.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`; }); }
-    if (tab === 'play') { body.innerHTML = '<div class="loading">جارٍ تحميل الرحلة…</div>'; let gone = false; offPlay = () => { gone = true; }; import('./play/play.js').then((m) => { if (!gone && tab === 'play' && body.isConnected) offPlay = m.mountPlayStudent(body, { me: { ...me, className: data.classes.find((c) => c.id === me.classId)?.name || '' }, toast, confetti, chPts: () => CH_PTS }); }).catch((e) => { body.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`; }); }
+    if (tab === 'play') { body.innerHTML = '<div class="loading">جارٍ تحميل الرحلة…</div>'; let gone = false; offPlay = () => { gone = true; }; import('./play/play.js').then((m) => { if (!gone && tab === 'play' && body.isConnected) { body.innerHTML = '<div id="mhS"></div><div id="plS"></div>';
+      if (!isGuest()) import('./manhajui.js').then((MU) => { if (gone || tab !== 'play' || !$('#mhS', body)) return; loadCertCfg().catch(() => null).then((cc) => { if ($('#mhS', body)) MU.mountManhajCard($('#mhS', body), { me, app, toast, confetti, confirmBox, openModal, closeModal, mountRecite, signer: cc?.head?.name ? `${cc.head.name}، ${cc.head.role || ''}` : '', enter: () => { exView = 1; window.scrollTo({ top: 0 }); }, onBack: () => { exView = null; tab = 'play'; draw(); } }); }); }).catch((e) => console.warn('manhaj', e));
+      offPlay = m.mountPlayStudent($('#plS', body), { me: { ...me, className: data.classes.find((c) => c.id === me.classId)?.name || '' }, toast, confetti, chPts: () => CH_PTS }); } }).catch((e) => { body.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`; }); }
     if (tab === 'settings') drawStSettings(body);
   }
 
@@ -4190,8 +4192,35 @@ function viewTeacher(app) {
   function drawPlayT(body) {
     body.innerHTML = '<div class="loading">جارٍ التحميل…</div>';
     let gone = false; offPlayT = () => { gone = true; };
-    import('./play/play.js').then((m) => { if (gone || tab !== 'play') return; D.playMod = m; offPlayT = m.mountPlayTeacher(body, { students: D.students, classes: D.classes, toast, onChange: ({ cfg, states }) => { D.playCfg = cfg; D.play = states; schedulePublish(); } }); })
+    import('./play/play.js').then((m) => { if (gone || tab !== 'play') return; D.playMod = m;
+      body.innerHTML = '<div id="mhT" style="margin-bottom:14px"></div><div id="plT"></div>';
+      import('./manhajui.js').then((MU) => { if (!gone && tab === 'play' && $('#mhT', body)) offMhT = MU.mountManhajTeacher($('#mhT', body), { classes: D.classes, students: D.students, toast, confirmBox, openModal, closeModal, onGrade: () => manhajRewards() }); }).catch((e) => console.warn('manhaj', e));
+      const offP = m.mountPlayTeacher($('#plT', body), { students: D.students, classes: D.classes, toast, onChange: ({ cfg, states }) => { D.playCfg = cfg; D.play = states; schedulePublish(); } }); offPlayT = () => { offP?.(); offMhT?.(); }; })
       .catch((e) => { body.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`; });
+  }
+  let offMhT = null;
+  /** 🪙 مكافآت «اختبرني في المنهج»: عملات حسب أفضل درجة في كل اختبار (يُمنح الفرق فقط إن تحسّنت)، تُمنح من جهاز المعلم */
+  let mhBusy = false;
+  async function manhajRewards() {
+    if (mhBusy) return; mhBusy = true;
+    try {
+      const M = await import('./manhaj.js');
+      const A = (await store.listManhaj().catch(() => [])).filter((a) => a.kind === 'exam' && a.status === 'done');
+      const by = {};
+      A.forEach((a) => { const k = a.pn + '|' + a.eid; (by[k] = by[k] || []).push(a); });
+      const items = [];
+      for (const L of Object.values(by)) {
+        const paid = Math.max(0, ...L.map((a) => a.paid || 0)), best = L.reduce((x, y) => ((y.score || 0) > (x.score || 0) ? y : x));
+        const due = M.coinsFor(best.score || 0) - paid;
+        if (due <= 0) continue;
+        try {
+          await store.saveManhaj(best.id, { paid: paid + due });
+          await store.grantCoins(best.pn, due);
+          items.push({ notif: await store.addStudentNotif(best.pn, { type: 'manhaj', title: `🪙 +${ar(due)} عملة من «اختبرني في المنهج»`, body: `على درجتك ${ar(best.score)} من ٣٠${best.score >= M.CERT ? '، ومعها شهادة تفوّق 🎓' : ''}`, link: './#/student', tag: 'mh-' + best.id }), student: best.pn });
+        } catch (e) { console.warn('manhaj coins', e); }
+      }
+      await sendPushBatch(items).catch(() => {});
+    } finally { mhBusy = false; }
   }
   async function loadPlayT() {
     try {
@@ -6656,6 +6685,7 @@ function viewTeacher(app) {
       clearInterval(heroIv); heroIv = setInterval(() => { (D.tourneys || []).filter((x) => x.status === 'running').forEach(heroTick); heroRewardsAll(); }, 60e3);
       schedulePublish(); heroRedraw();
       heroRwInit().then(heroRewardsAll);
+      setTimeout(() => manhajRewards(), 6000);
     } catch (e) { console.warn('tourneys', e); }
     regTickT();
   }
