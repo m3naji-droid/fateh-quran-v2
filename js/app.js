@@ -2796,6 +2796,13 @@ function viewStudent(app) {
       if (!isGuest()) import('./manhajui.js').then((MU) => { if (gone || tab !== 'play' || !$('#mhS', body)) return; loadCertCfg().catch(() => null).then((cc) => { if ($('#mhS', body)) MU.mountManhajCard($('#mhS', body), { me, app, toast, confetti, confirmBox, openModal, closeModal, mountRecite, signer: cc?.head?.name ? `${cc.head.name}، ${cc.head.role || ''}` : '', enter: () => { exView = 1; window.scrollTo({ top: 0 }); }, onBack: () => { exView = null; tab = 'play'; draw(); } }); }); }).catch((e) => console.warn('manhaj', e));
       offPlay = m.mountPlayStudent($('#plS', body), { me: { ...me, className: data.classes.find((c) => c.id === me.classId)?.name || '' }, toast, confetti, chPts: () => CH_PTS }); } }).catch((e) => { body.innerHTML = `<div class="card">تعذّر التحميل: ${esc(e.message)}</div>`; }); }
     if (tab === 'settings') drawStSettings(body);
+    // 🔒🎮 وقت مراجعة التربية الإسلامية في فترة القفل: لا يظهر إلا «العب وتعلّم» وشريط القفل، وكل الميزات الأخرى مخفية
+    { const st = lockNow(); if (st && st.play && tab === 'play' && !lockSelf) playOnlyTrim(); }
+  }
+  function playOnlyTrim() {
+    const keep = [app.querySelector('#lockBar'), app.querySelector('#stBody')].filter(Boolean);
+    const walk = (root) => [...root.children].forEach((c) => { if (keep.includes(c)) return; if (keep.some((k) => c.contains(k))) walk(c); else c.style.display = 'none'; });
+    walk(app);
   }
 
   /* --- إعدادات الطالب: تثبيت التطبيق وكلمة السر --- */
