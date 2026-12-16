@@ -2625,7 +2625,7 @@ function viewStudent(app) {
     store.getCarCfg().then((c) => { const on = carVisible(c, me.id, me.classId); FEAT.car = { on, reciter: c?.reciter || '' }; paintFeat(); const cta = $('#carCta', app); if (cta) cta.hidden = !on; }).catch(() => { FEAT.car = { on: false }; paintFeat(); });
     store.getPlay(me.id).then((st) => { FEAT.stars = Object.values(st?.st || {}).reduce((n, r) => n + ['t1', 't2', 't3'].filter((k) => r?.[k]).length, 0); paintFeat(); }).catch(() => {});
     if (!isGuest()) setTimeout(() => import('./herobak.js').then((B) => B.bakFlush()).catch(() => {}), 8000); // 💾 تسجيلات مباريات لم تصل
-    store.getPlayCfg().then((c) => { const on = !!c && (c.mode === 'all' || (c.mode === 'classes' && (c.classes || []).includes(me.classId)) || (c.mode === 'pns' && (c.pns || []).includes(me.id))); FEAT.playOk = true; paintFeat(); if (on !== playOn) { playOn = on; if ($('#stBody', app) && !offPlay) draw(); } if (on && c.duel !== false && !isGuest()) duelGlobal(); }).catch(() => {});
+    store.getPlayCfg().then((c) => { const on = !!c && (c.mode === 'all' || (c.mode === 'classes' && (c.classes || []).includes(me.classId)) || (c.mode === 'pns' && (c.pns || []).includes(me.id))); FEAT.playOk = true; paintFeat(); if (on !== playOn) { playOn = on; if ($('#stBody', app) && !offPlay) draw(); else if (app.querySelector('.lk-page')) { const s0 = lockNow(); if (s0) paintLock(s0); } } if (on && c.duel !== false && !isGuest()) duelGlobal(); }).catch(() => {});
     loadKhatmas().then(() => { if (openKhId) { const id = openKhId; openKhId = null; openKhatma(id); } });
     // تقييمات المعلم تصل فوراً (حتى أثناء التلاوة)
     const gSig = (L) => JSON.stringify(L.map((x) => [x.id, x.teacher?.total ?? null, x.teacher?.at || '', x.retakeRequested?.id || '']).sort());
@@ -3535,7 +3535,7 @@ function viewStudent(app) {
     const onLock = !!app.querySelector('.lk-page'), recNow = !!app.querySelector('#rcMic.rec, .rec-on');
     if (st && lockSelf && lkLeft() <= 0 && !recNow) { lockSelf = false; toast('⏳ انتهى وقتك اليوم، وفقك الله في مذاكرتك'); draw(); return; }
     const key = st ? 'L' + (st.play ? 'p' : '') : 'O';
-    if (lkWas && key !== lkWas && !recNow && !exView) { if (!st && onLock) draw(); else if (st && !onLock && !lockSelf && !(st.play && tab === 'play')) draw(); }
+    if (lkWas && key !== lkWas && !recNow && !exView) { if (!st && onLock) draw(); else if (st && onLock) paintLock(st); else if (st && !onLock && !lockSelf && !(st.play && tab === 'play')) draw(); }
     lkWas = key;
     if (onLock) paintLockCount(st);
     paintLockBar();
