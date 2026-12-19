@@ -35,9 +35,11 @@ export function fresh(opts = {}) { try { const c = new (window.AudioContext || w
 
 /** استجابة صدى صناعية: انعكاسات أولى ثم ذيل يخفت وتلين حدّته مع الوقت */
 const IRS = {};
-function impulse(ac, rv) {
-  const P = PLACES[rv]; if (!P?.d) return null;
-  const key = rv + ac.sampleRate; if (IRS[key]) return IRS[key];
+function impulse(ac, rv, live = false) {
+  const P0 = PLACES[rv]; if (!P0?.d) return null;
+  // المباشر: انعكاسات أقرب وتأخر أولي أقصر، حتى لا يُحسّ القارئ بأن صوته يتأخر عنه
+  const P = live ? { ...P0, pre: P0.pre * 0.35, er: P0.er.map(([d, g]) => [d * 0.55, g * 0.8]) } : P0;
+  const key = rv + ac.sampleRate + (live ? 'L' : ''); if (IRS[key]) return IRS[key];
   const sr = ac.sampleRate, n = Math.floor(sr * (P.d + P.pre)), buf = ac.createBuffer(2, n, sr);
   for (let c = 0; c < 2; c++) {
     const x = buf.getChannelData(c), p0 = Math.floor(P.pre * sr);
@@ -72,7 +74,11 @@ async function loadGate(ac) {
 export async function chain(ac, fx, { live = false } = {}) {
   // المباشر (المحراب): بلا بوابة ضجيج (كانت تقطّع الصوت وتسبب تشويشاً)، وضاغط هادئ، ومحدِّد في النهاية يمنع التشبّع
   const ok = !live && (await loadGate(ac));
-  const input = ac.createGain(), gate = ok ? new AudioWorkletNode(ac, 'fp-gate', { outputChannelCount: [1] }) : ac.createGain();
+  const input = ac.createGain();
+  // آيفون مع السماعة السلكية: الميكروفون أحادي لكن يصل في القناة اليسرى فقط، فكان الصوت المباشر في الأذن اليسرى وحدها.
+  // نأخذ القناة الأولى صوتاً أحادياً، فيوزَّع على الأذنين معاً عند الإخراج
+  if (live) { input.channelCount = 1; input.channelCountMode = 'explicit'; input.channelInterpretation = 'discrete'; }
+  const gate = ok ? new AudioWorkletNode(ac, 'fp-gate', { outputChannelCount: [1] }) : ac.createGain();
   const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.Q.value = 0.7;
   const lp = ac.createBiquadFilter(); lp.type = 'lowpass';
   const warm = ac.createBiquadFilter(); warm.type = 'lowshelf'; warm.frequency.value = 220;
@@ -99,9 +105,9 @@ export async function chain(ac, fx, { live = false } = {}) {
     air.gain.setValueAtTime(Math.max(0, f.tone) * 2.5 - Math.max(0, -f.tone) * 2, t);
     if (live) { comp.threshold.setValueAtTime(-22, t); comp.ratio.setValueAtTime(2.5, t); comp.knee.setValueAtTime(12, t); comp.attack.setValueAtTime(0.01, t); comp.release.setValueAtTime(0.25, t); make.gain.setValueAtTime(1.15, t); }
     else { comp.threshold.setValueAtTime(-12 - f.norm * 14, t); comp.ratio.setValueAtTime(1 + f.norm * 2.5, t); comp.knee.setValueAtTime(18, t); comp.attack.setValueAtTime(0.01, t); comp.release.setValueAtTime(0.25, t); make.gain.setValueAtTime(1 + f.norm * 0.45, t); }
-    if (!cur || cur.rv !== f.rv) { const ir = impulse(ac, f.rv); if (ir) conv.buffer = ir; }
+    if (!cur || cur.rv !== f.rv) { const ir = impulse(ac, f.rv, live); if (ir) conv.buffer = ir; }
     const w = f.rv === 'none' ? 0 : f.wet;
-    dry.gain.setTargetAtTime(1 - w * 0.3, t, 0.03); wet.gain.setTargetAtTime(w * (live ? 0.85 : 1), t, 0.03);
+    dry.gain.setTargetAtTime(live ? 1 : 1 - w * 0.3, t, 0.03); // المباشر: الصوت الأصلي كاملاً فيبقى أوضح من الصدى wet.gain.setTargetAtTime(w * (live ? 0.85 : 1), t, 0.03);
     cur = f;
   }
   set(fx);
