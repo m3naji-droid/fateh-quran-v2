@@ -1127,7 +1127,6 @@ export let store = local;
 export let cloudError = null;
 
 export async function initStore() {
-  if (window.__DEMO) { await local.init(); store = local; await import('./demo.js').then((d) => d.seedDemo(local)).catch((e) => console.warn('demo', e)); return store; }
   if (FIREBASE.enabled) {
     try {
       const c = await Promise.race([makeCloud(), new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 8000))]);
