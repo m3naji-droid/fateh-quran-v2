@@ -3,7 +3,7 @@ import { TAJWEED_API } from './firebase-config.js';
 import { ayahWords, toArabicDigits as ar } from './quran.js';
 
 export const AI_NOTICE = 'هذا المعلّم القرآني نموذج ذكاء اصطناعي قد يخطئ؛ فهو للإعانة فقط ولا يُعتمد عليه، وليس بديلاً عن معلّمٍ مُتقِنٍ مُجاز؛ لأنّ القرآن لا يُؤخذ إلا بالمشافهة.';
-export const aiEnabled = () => !!(TAJWEED_API && TAJWEED_API.url);
+export const aiEnabled = () => !window.__DEMO && !!(TAJWEED_API && TAJWEED_API.url); // النسخة التجريبية لا تستعمل خادم التحليل
 let tokenProvider = async () => null;
 /** يعطي الخادم رمز دخول Firebase ليتأكد أن الطلب من مستخدمي الموقع */
 export const setTokenProvider = (fn) => { tokenProvider = fn; };

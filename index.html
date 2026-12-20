@@ -2,6 +2,24 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
+<script>
+// 🧪 النسخة التجريبية (?demo): بيانات وهمية في جهاز الزائر فقط، معزولة تماماً عن بيانات المقرأة الحقيقية
+(function () {
+  try {
+    var q = location.search;
+    if (/[?&]demo\b/.test(q)) sessionStorage.setItem('demo:on', '1');
+    if (/[?&]nodemo\b/.test(q)) sessionStorage.removeItem('demo:on');
+    if (sessionStorage.getItem('demo:on') !== '1') return;
+    window.__DEMO = 1;
+    var P = Storage.prototype, g = P.getItem, st = P.setItem, rm = P.removeItem, pre = function (k) { return String(k).indexOf('demo:') === 0 ? k : 'demo:' + k; };
+    P.getItem = function (k) { return g.call(this, pre(k)); };
+    P.setItem = function (k, v) { return st.call(this, pre(k), v); };
+    P.removeItem = function (k) { return rm.call(this, pre(k)); };
+    var o = indexedDB.open.bind(indexedDB);
+    indexedDB.open = function (n, v) { return v == null ? o('demo_' + n) : o('demo_' + n, v); };
+  } catch (e) {}
+})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>مقرأة الفاتح</title>
 <meta name="description" content="مقرأة إلكترونية لتصحيح التلاوة وتسميع الحفظ: المصحف كاملاً، متابعة حية كلمة بكلمة، تلوين أحكام التجويد، ولوحة للمعلم.">

@@ -2688,3 +2688,8 @@ html.car-on, html.car-on body { overflow: hidden; }
 .mh-heat > div { display: grid; grid-template-columns: minmax(120px, 2fr) 3fr 46px; gap: 8px; align-items: center; font-size: .85rem; margin: 4px 0; } .mh-heat i { display: block; height: 10px; border-radius: 99px; min-width: 2px; }
 .mh-tbl { width: 100%; border-collapse: collapse; font-size: .9rem; } .mh-tbl th, .mh-tbl td { padding: 6px; border-bottom: 1px solid var(--line); text-align: start; }
 .mh-hard li { margin: 4px 0; } .mh-rq { border-top: 1px solid var(--line); padding-top: 6px; display: grid; gap: 4px; }
+
+/* 🧪 النسخة التجريبية */
+#demoBar { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: center; text-align: center; padding: 8px 12px; background: #fff4d6; border-bottom: 2px solid #f5c451; color: #6b4a00; font-size: .85rem; position: relative; z-index: 50; }
+#demoBar div { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+#demoBar button { font: inherit; font-size: .8rem; border: 1px solid #e0b040; background: #fff; border-radius: 99px; padding: 4px 12px; cursor: pointer; color: #6b4a00; }
